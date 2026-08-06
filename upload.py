@@ -21,8 +21,17 @@ BUCKET = os.environ.get("SUPABASE_BUCKET", "videos")
 SITE = "https://www.purstech.com/tools"
 
 
+def _is_new_format(key):
+    """New Supabase keys (sb_secret_… / sb_publishable_…) are opaque, not JWTs."""
+    return key.startswith("sb_secret_") or key.startswith("sb_publishable_")
+
+
 def _h(extra=None):
-    h = {"apikey": KEY, "Authorization": f"Bearer {KEY}"}
+    # Legacy JWT keys need Authorization: Bearer. New opaque keys must NOT be
+    # sent as a bearer token — Supabase tries to parse them as a JWT and 401s.
+    h = {"apikey": KEY}
+    if not _is_new_format(KEY):
+        h["Authorization"] = f"Bearer {KEY}"
     if extra:
         h.update(extra)
     return h
