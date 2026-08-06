@@ -1,0 +1,67 @@
+name: Render PursTech videos
+
+on:
+  workflow_dispatch:
+    inputs:
+      slug:
+        description: "Tool slug to render (e.g. diff-checker)"
+        required: true
+        default: "diff-checker"
+      only:
+        description: "Optional: limit ratios, e.g. 9x16 or 9x16,1x1"
+        required: false
+        default: ""
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install ffmpeg and fonts
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-noto-color-emoji fonts-dejavu-core
+          mkdir -p ~/.fonts
+          for f in Regular Medium SemiBold Bold ExtraBold; do
+            curl -sSL -o ~/.fonts/Poppins-$f.ttf \
+              "https://github.com/google/fonts/raw/main/ofl/poppins/Poppins-$f.ttf"
+          done
+          fc-cache -f
+          fc-list | grep -i poppins | head -3
+
+      - name: Install Python deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          python -m playwright install chromium
+          python -m playwright install-deps chromium
+
+      - name: Render
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_BUCKET: videos
+        run: |
+          ARGS="--slug ${{ github.event.inputs.slug }}"
+          if [ -n "${{ github.event.inputs.only }}" ]; then
+            ARGS="$ARGS --only ${{ github.event.inputs.only }}"
+          fi
+          python render.py $ARGS
+
+      - name: Upload artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: purstech-${{ github.event.inputs.slug }}
+          path: out/*.mp4
+          if-no-files-found: warn
+          retention-days: 14
