@@ -24,7 +24,13 @@ import wave
 
 import numpy as np
 
-os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
+# Some sandboxes ship Chromium at a fixed path. On CI (and most machines)
+# Playwright manages its own cache — never force a path that isn't there,
+# or launch fails with "Executable doesn't exist".
+_SANDBOX_BROWSERS = "/opt/pw-browsers"
+if os.path.isdir(_SANDBOX_BROWSERS):
+    os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", _SANDBOX_BROWSERS)
+
 from playwright.sync_api import sync_playwright  # noqa: E402
 
 SR = 44100
