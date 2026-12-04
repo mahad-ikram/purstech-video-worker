@@ -763,9 +763,9 @@ def render_agency_video(
     tall_canvas = tall_im.resize((vp["w"], tall_h), Image.Resampling.LANCZOS)
     max_scroll_y = max(0, min(int(vp["h"] * 0.58), tall_h - vp["h"]))
 
-    t_hook_end = min(2.3, dur * 0.13)
-    t_bullets_end = max(t_hook_end + 3.0, min(dur - 1.6, voice_dur - 0.1))
-    t_demo_end = max(t_hook_end + 2.0, t_bullets_end - 3.4)
+    t_hook_end = min(2.2, dur * 0.13)
+    t_bullets_end = max(t_hook_end + 3.5, voice_dur - 1.95)
+    t_demo_end = max(t_hook_end + 2.5, t_bullets_end - 3.0)
     xfade = 0.25
     click_local_times = [max(0.8, (t_demo_end - t_hook_end) * 0.30), max(1.6, (t_demo_end - t_hook_end) * 0.68)]
 
@@ -850,8 +850,8 @@ def render_agency_video(
 
         draw = ImageDraw.Draw(frame)
 
-        # Viral kinetic captions ONLY during Beats 1-3 (clean spotless End-Card!)
-        if cur_t < t_bullets_end - 0.08:
+        # Viral kinetic captions during Beats 1-3, stopping cleanly before End-Card & never lingering past voice_dur
+        if cur_t < min(t_bullets_end - 0.08, voice_dur - 0.05):
             draw_viral_captions(draw, words, cur_t, w, int(h * 0.745))
 
         # Glowing bottom retention progress bar
@@ -1065,7 +1065,7 @@ def main() -> int:
     args = ap.parse_args()
 
     slug = pick_next_slug(args.slug)
-    print(f"=== PursTech OS Agency Studio UGC Factory v6.2 (Chromium HTML5): {slug} ===")
+    print(f"=== PursTech OS Agency Studio UGC Factory v6.3 (Chromium HTML5): {slug} ===")
     script = generate_agency_script(slug)
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -1075,12 +1075,12 @@ def main() -> int:
 
         raw_words = asyncio.run(synthesize_tts_with_word_timings(script["narration"], tts_mp3))
         voice_dur = ffprobe_duration(tts_mp3)
-        dur = max(16.0, min(55.0, voice_dur + 1.8))
+        dur = max(14.0, min(55.0, voice_dur + 0.65))
         words = ensure_word_timings(raw_words, script["narration"], voice_dur)
 
-        t_hook_end = min(2.3, dur * 0.13)
-        t_bullets_end = max(t_hook_end + 3.0, min(dur - 1.6, voice_dur - 0.1))
-        t_demo_end = max(t_hook_end + 2.0, t_bullets_end - 3.4)
+        t_hook_end = min(2.2, dur * 0.13)
+        t_bullets_end = max(t_hook_end + 3.5, voice_dur - 1.95)
+        t_demo_end = max(t_hook_end + 2.5, t_bullets_end - 3.0)
         beat_times = [0.05, t_hook_end, t_demo_end, t_bullets_end]
         click_times = [t_hook_end + max(0.8, (t_demo_end - t_hook_end) * 0.30), t_hook_end + max(1.6, (t_demo_end - t_hook_end) * 0.68)]
 
@@ -1089,7 +1089,7 @@ def main() -> int:
         subprocess.run(
             [
                 "ffmpeg", "-y", "-i", tts_mp3, "-i", bed_wav,
-                "-filter_complex", "[0:a]loudnorm=I=-14:TP=-1.5:LRA=11[v];[1:a]volume=0.34[b];[v][b]amix=inputs=2:duration=longest:dropout_transition=2[a]",
+                "-filter_complex", "[0:a]aresample=44100,dynaudnorm=f=150:g=15:p=0.92,volume=1.15[v];[1:a]aresample=44100,volume=0.30[b];[v][b]amix=inputs=2:duration=longest:normalize=0[a]",
                 "-map", "[a]", "-c:a", "aac", "-b:a", "128k", mix_m4a,
             ],
             check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -1130,7 +1130,7 @@ def main() -> int:
         now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
         published_count = sum(1 for u in (yt_url, ig_url, fb_url, pin_url) if u)
         status = "published" if published_count > 0 else "qa_passed"
-        summary = f"Agency Studio v6.2 rendered {slug} ({dur:.1f}s) | QA PASS | Published: {published_count}/4 | Drive: {'YES' if drive_url else 'Staging Preview'}"
+        summary = f"Agency Studio v6.3 rendered {slug} ({dur:.1f}s) | QA PASS | Published: {published_count}/4 | Drive: {'YES' if drive_url else 'Staging Preview'}"
         print(summary)
 
         sb_post("ugc_video_queue", {
@@ -1160,7 +1160,7 @@ def main() -> int:
             "department_id": "creative_ugc",
             "sub_department": "Agency Studio v6 (HTML5)",
             "task_type": "ugc_video_render",
-            "title": f"Agency Studio v6.2: {slug} (9:16 & 2:3)",
+            "title": f"Agency Studio v6.3: {slug} (9:16 & 2:3)",
             "status": "approved",
             "updated_at": now_iso,
         })
