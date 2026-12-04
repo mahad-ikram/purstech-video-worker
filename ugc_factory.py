@@ -210,9 +210,9 @@ def generate_agency_script(slug: str) -> dict[str, Any]:
         f"IMPORTANT: Plain text ONLY — NEVER use markdown asterisks (**), underscores, hashes, or emojis anywhere. "
         f"Return STRICT JSON ONLY with keys:\n"
         f"- hook_kicker: 3-4 punchy uppercase plain words (e.g. 'STOP USING SKETCHY SITES')\n"
-        f"- hook_line1: 2-3 bold uppercase plain words SPECIFIC to '{tool_name}'\n"
-        f"- hook_line2: 2-3 bold uppercase plain words completing the hook (e.g. 'IN ONE CLICK')\n"
-        f"- narration: 44-52 spoken words in ONE smooth continuous flow (no abrupt breaks before the ending), natural energetic creator voice, ending smoothly with 'Try it free right now at PursTech dot com.'\n"
+        f"- hook_line1: EXACTLY 2 short bold uppercase words (max 15 chars total) SPECIFIC to '{tool_name}' (e.g. '4K YOUTUBE', 'INSTANT PDF')\n"
+        f"- hook_line2: EXACTLY 2 short bold uppercase words (max 15 chars total) completing the punchline (e.g. 'THUMBS FREE', 'IN 1 CLICK')\n"
+        f"- narration: 42-48 spoken words in ONE smooth continuous flow, NEVER use possessive PursTech's (say PursTech instead so TTS pronounces it cleanly), ending smoothly with 'Try it free right now at PursTech dot com.'\n"
         f"- bullets: array of EXACTLY 3 ultra-punchy plain benefits (3-4 words each, specific to '{tool_name}')\n"
         f"- title: catchy YouTube Shorts title <= 72 chars\n"
         f"- caption: engaging social caption with {SITE_BASE}/tools/{slug} and 4 hashtags\n"
@@ -261,7 +261,7 @@ def generate_agency_script(slug: str) -> dict[str, Any]:
         "hook_kicker": clean_text(raw_data.get("hook_kicker"), fallback["hook_kicker"]).upper(),
         "hook_line1": clean_text(raw_data.get("hook_line1"), fallback["hook_line1"]).upper(),
         "hook_line2": clean_text(raw_data.get("hook_line2"), fallback["hook_line2"]).upper(),
-        "narration": clean_text(raw_data.get("narration"), fallback["narration"]),
+        "narration": re.sub(r"\bPursTech['’]s\b", "PursTech", clean_text(raw_data.get("narration"), fallback["narration"]), flags=re.IGNORECASE),
         "bullets": bullets_clean,
         "title": clean_text(raw_data.get("title"), fallback["title"])[:90],
         "caption": clean_text(raw_data.get("caption"), fallback["caption"]),
@@ -628,16 +628,32 @@ def render_studio_assets_in_chromium(
                 sp.screenshot(path=p_b3)
                 plates[f"b3_{count}"] = p_b3
 
-            # Plate E: Beat 4 — Luxury Brand End-Card
+            # Plate E: Beat 4 — Official PursTech Vector Crest & Brand End-Card
             url_font_sz = int(w * (0.038 if len(url_disp) < 34 else (0.032 if len(url_disp) < 46 else 0.026)))
+            crest_sz = int(w * 0.62)
             end_html = f"""
             <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 {int(w*0.07)}px;text-align:center;">
-              <div style="width:136px;height:136px;border-radius:36px;background:linear-gradient(135deg,#7c3aed,#2563eb 60%,#06b6d4);display:flex;align-items:center;justify-content:center;box-shadow:0 20px 60px rgba(124,58,237,0.55), inset 0 2px 0 rgba(255,255,255,0.35);margin-bottom:36px;">
-                <span style="font-size:78px;font-weight:900;color:#fff;letter-spacing:-0.05em;">P</span>
+              <div style="width:{crest_sz}px;height:{crest_sz}px;border-radius:50%;background:radial-gradient(circle at 50% 45%, rgba(49,38,116,0.68) 0%, rgba(16,13,52,0.88) 68%, rgba(10,8,34,0.94) 100%);border:2px solid rgba(139,92,246,0.28);box-shadow:0 24px 80px rgba(108,75,255,0.28), inset 0 0 60px rgba(0,216,255,0.08);display:flex;flex-direction:column;align-items:center;justify-content:center;margin-bottom:46px;">
+                <svg width="{int(crest_sz*0.82)}" height="{int(crest_sz*0.36)}" viewBox="0 0 520 200" xmlns="http://www.w3.org/2000/svg">
+                  <defs>
+                    <linearGradient id="ptTechGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                      <stop offset="0%" stop-color="#6C4BFF"/>
+                      <stop offset="52%" stop-color="#3B82F6"/>
+                      <stop offset="100%" stop-color="#00D8FF"/>
+                    </linearGradient>
+                    <linearGradient id="ptBarGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                      <stop offset="0%" stop-color="#6C4BFF"/>
+                      <stop offset="100%" stop-color="#00D8FF"/>
+                    </linearGradient>
+                  </defs>
+                  <text x="260" y="114" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', 'Liberation Sans', sans-serif" font-size="94" font-weight="800" letter-spacing="-2.5">
+                    <tspan fill="#FFFFFF">Purs</tspan><tspan fill="url(#ptTechGrad)">Tech</tspan>
+                  </text>
+                  <rect x="112" y="144" width="296" height="14" rx="7" fill="url(#ptBarGrad)"/>
+                </svg>
               </div>
-              <div style="font-size:{int(w*0.115)}px;font-weight:900;letter-spacing:-0.04em;color:#ffffff;margin-bottom:14px;">PursTech</div>
-              <div style="font-size:{int(w*0.031)}px;font-weight:700;letter-spacing:0.12em;color:#a5b4fc;margin-bottom:48px;">70+ FREE BROWSER TOOLS &nbsp;•&nbsp; ZERO LOGIN</div>
-              <div style="width:100%;padding:28px 32px;border-radius:26px;background:linear-gradient(90deg,#22d3ee 0%,#38bdf8 50%,#818cf8 100%);color:#060814;font-size:{url_font_sz}px;font-weight:900;letter-spacing:-0.01em;box-shadow:0 18px 50px rgba(34,211,238,0.45);margin-bottom:34px;">
+              <div style="font-size:{int(w*0.031)}px;font-weight:700;letter-spacing:0.12em;color:#a5b4fc;margin-bottom:38px;">70+ FREE BROWSER TOOLS &nbsp;•&nbsp; ZERO LOGIN</div>
+              <div style="width:100%;padding:28px 32px;border-radius:26px;background:linear-gradient(90deg,#22d3ee 0%,#38bdf8 50%,#818cf8 100%);color:#060814;font-size:{url_font_sz}px;font-weight:900;letter-spacing:-0.01em;box-shadow:0 18px 50px rgba(34,211,238,0.45);margin-bottom:32px;">
                 {url_disp}
               </div>
               <div style="display:inline-flex;align-items:center;gap:10px;padding:12px 28px;border-radius:999px;background:rgba(255,236,61,0.12);border:1.5px solid rgba(255,236,61,0.45);font-size:{int(w*0.030)}px;font-weight:800;letter-spacing:0.08em;color:#fde047;">
@@ -1073,7 +1089,7 @@ def main() -> int:
     args = ap.parse_args()
 
     slug = pick_next_slug(args.slug)
-    print(f"=== PursTech OS Agency Studio UGC Factory v6.0 (Chromium HTML5): {slug} ===")
+    print(f"=== PursTech OS Agency Studio UGC Factory v6.1 (Chromium HTML5): {slug} ===")
     script = generate_agency_script(slug)
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -1138,7 +1154,7 @@ def main() -> int:
         now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
         published_count = sum(1 for u in (yt_url, ig_url, fb_url, pin_url) if u)
         status = "published" if published_count > 0 else "qa_passed"
-        summary = f"Agency Studio v6 rendered {slug} ({dur:.1f}s) | QA PASS | Published: {published_count}/4 | Drive: {'YES' if drive_url else 'Staging Preview'}"
+        summary = f"Agency Studio v6.1 rendered {slug} ({dur:.1f}s) | QA PASS | Published: {published_count}/4 | Drive: {'YES' if drive_url else 'Staging Preview'}"
         print(summary)
 
         sb_post("ugc_video_queue", {
@@ -1168,7 +1184,7 @@ def main() -> int:
             "department_id": "creative_ugc",
             "sub_department": "Agency Studio v6 (HTML5)",
             "task_type": "ugc_video_render",
-            "title": f"Agency Studio v6: {slug} (9:16 & 2:3)",
+            "title": f"Agency Studio v6.1: {slug} (9:16 & 2:3)",
             "status": "approved",
             "updated_at": now_iso,
         })
