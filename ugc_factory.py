@@ -495,31 +495,13 @@ def render_studio_assets_in_chromium(
                 document.body.style.overflowX = 'hidden';
             }"""
         )
-        page.wait_for_timeout(300)
-        page.evaluate("window.scrollTo(0, 15)")
-        page.wait_for_timeout(180)
-
-        for i in range(num_demo_frames):
-            if i == 8:
-                try:
-                    inp = page.locator("textarea, input[type='text'], input[type='url']").first
-                    if inp.is_visible(timeout=350):
-                        inp.click(timeout=350)
-                except Exception:
-                    pass
-            elif i == 16:
-                try:
-                    btn = page.locator("main button:not([disabled])").first
-                    if btn.is_visible(timeout=350):
-                        btn.hover(timeout=350)
-                except Exception:
-                    pass
-            if i > 3:
-                page.evaluate(f"window.scrollTo(0, {15 + int((i - 3) * 10)})")
-            page.wait_for_timeout(65)
-            fp = os.path.join(out_dir, f"demo_{i:02d}.png")
-            page.screenshot(path=fp)
-            demo_frames.append(fp)
+        page.wait_for_timeout(350)
+        page.evaluate("window.scrollTo(0, 0)")
+        page.wait_for_timeout(200)
+        # Capture ONE ultra-sharp Retina 2x tall viewport for silky-smooth 30fps pixel-by-pixel scroll
+        fp = os.path.join(out_dir, "demo_tall_retina.png")
+        page.screenshot(path=fp, full_page=True)
+        demo_frames.append(fp)
         ctx.close()
 
         # 2. Render Apple/Linear-grade HTML5/CSS3 Studio Plates for each target resolution
@@ -554,10 +536,10 @@ def render_studio_assets_in_chromium(
               <div style="display:inline-flex;align-items:center;gap:10px;padding:14px 32px;border-radius:999px;background:linear-gradient(135deg,#f43f5e,#e11d48);box-shadow:0 12px 35px rgba(225,29,72,0.45);font-size:{int(w*0.032)}px;font-weight:900;letter-spacing:0.08em;margin-bottom:38px;">
                 {kicker}
               </div>
-              <div style="font-size:{int(w*0.108)}px;font-weight:900;line-height:1.04;letter-spacing:-0.035em;color:#ffffff;text-shadow:0 12px 40px rgba(0,0,0,0.65);margin-bottom:16px;">
+              <div style="font-size:{int(w*0.086)}px;font-weight:900;line-height:1.08;letter-spacing:-0.035em;color:#ffffff;text-shadow:0 12px 40px rgba(0,0,0,0.65);margin-bottom:16px;">
                 {h1}
               </div>
-              <div style="font-size:{int(w*0.112)}px;font-weight:900;line-height:1.04;letter-spacing:-0.035em;background:linear-gradient(90deg,#22d3ee 0%,#818cf8 55%,#c084fc 100%);-webkit-background-clip:text;-webkit-text-fill-color:transparent;filter:drop-shadow(0 10px 28px rgba(34,211,238,0.32));">
+              <div style="font-size:{int(w*0.090)}px;font-weight:900;line-height:1.08;letter-spacing:-0.035em;background:linear-gradient(90deg,#22d3ee 0%,#818cf8 55%,#c084fc 100%);-webkit-background-clip:text;-webkit-text-fill-color:transparent;filter:drop-shadow(0 10px 28px rgba(34,211,238,0.32));">
                 {h2}
               </div>
               <div style="width:{int(w*0.36)}px;height:8px;border-radius:999px;background:linear-gradient(90deg,#22d3ee,#8b5cf6);margin-top:42px;box-shadow:0 0 24px rgba(139,92,246,0.65);"></div>
@@ -630,11 +612,11 @@ def render_studio_assets_in_chromium(
 
             # Plate E: Beat 4 — Official PursTech Vector Crest & Brand End-Card
             url_font_sz = int(w * (0.038 if len(url_disp) < 34 else (0.032 if len(url_disp) < 46 else 0.026)))
-            crest_sz = int(w * 0.62)
+            crest_sz = int(w * 0.37)
             end_html = f"""
             <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 {int(w*0.07)}px;text-align:center;">
-              <div style="width:{crest_sz}px;height:{crest_sz}px;border-radius:50%;background:radial-gradient(circle at 50% 45%, rgba(49,38,116,0.68) 0%, rgba(16,13,52,0.88) 68%, rgba(10,8,34,0.94) 100%);border:2px solid rgba(139,92,246,0.28);box-shadow:0 24px 80px rgba(108,75,255,0.28), inset 0 0 60px rgba(0,216,255,0.08);display:flex;flex-direction:column;align-items:center;justify-content:center;margin-bottom:46px;">
-                <svg width="{int(crest_sz*0.82)}" height="{int(crest_sz*0.36)}" viewBox="0 0 520 200" xmlns="http://www.w3.org/2000/svg">
+              <div style="width:{crest_sz}px;height:{crest_sz}px;border-radius:50%;background:radial-gradient(circle at 50% 45%, rgba(49,38,116,0.72) 0%, rgba(16,13,52,0.90) 68%, rgba(10,8,34,0.96) 100%);border:2px solid rgba(139,92,246,0.32);box-shadow:0 20px 64px rgba(108,75,255,0.30), inset 0 0 44px rgba(0,216,255,0.10);display:flex;flex-direction:column;align-items:center;justify-content:center;margin-bottom:42px;">
+                <svg width="{int(crest_sz*0.86)}" height="{int(crest_sz*0.38)}" viewBox="0 0 520 200" xmlns="http://www.w3.org/2000/svg">
                   <defs>
                     <linearGradient id="ptTechGrad" x1="0%" y1="0%" x2="100%" y2="0%">
                       <stop offset="0%" stop-color="#6C4BFF"/>
@@ -774,15 +756,12 @@ def render_agency_video(
     img_end = Image.open(plates["end"]).convert("RGB")
     vp = json.loads(plates["vp_box"])
 
-    pre_demos = []
-    for fp in demo_frames:
-        im = Image.open(fp).convert("RGB")
-        # Aspect-fill cleanly into the exact browser viewport box
-        scale = max(vp["w"] / im.width, vp["h"] / im.height)
-        rw, rh = int(im.width * scale), int(im.height * scale)
-        im_r = im.resize((rw, rh), Image.Resampling.LANCZOS)
-        cx0 = max(0, (rw - vp["w"]) // 2)
-        pre_demos.append(im_r.crop((cx0, 0, cx0 + vp["w"], min(rh, vp["h"]))))
+    # Prepare ONE ultra-sharp tall Retina canvas scaled to exact browser viewport width for buttery 30fps scrolling
+    tall_im = Image.open(demo_frames[0]).convert("RGB")
+    scale_w = vp["w"] / tall_im.width
+    tall_h = max(vp["h"], int(tall_im.height * scale_w))
+    tall_canvas = tall_im.resize((vp["w"], tall_h), Image.Resampling.LANCZOS)
+    max_scroll_y = max(0, min(int(vp["h"] * 0.58), tall_h - vp["h"]))
 
     t_hook_end = min(2.3, dur * 0.13)
     t_bullets_end = max(t_hook_end + 3.0, min(dur - 1.6, voice_dur - 0.1))
@@ -800,14 +779,11 @@ def render_agency_video(
         elif b_id == 2:
             frame = img_browser.copy()
             prog = max(0.0, min(1.0, local_t / max(0.1, b_dur)))
-            shot = pre_demos[min(len(pre_demos) - 1, int(prog * len(pre_demos)))]
-            # Gentle 4% Apple-style push-in zoom
-            z = 1.0 + 0.04 * ease_out_cubic(prog)
-            zw, zh = int(shot.width * z), int(shot.height * z)
-            z_shot = shot.resize((zw, zh), Image.Resampling.BILINEAR)
-            cx0, cy0 = (zw - shot.width) // 2, int((zh - shot.height) * 0.30)
-            cropped = z_shot.crop((cx0, cy0, cx0 + shot.width, cy0 + shot.height))
-            frame.paste(cropped, (vp["x"], vp["y"]))
+            # Smooth ease-in-out S-curve vertical scroll at native 30fps (zero lag!)
+            s_curve = 3 * (prog ** 2) - 2 * (prog ** 3)
+            scroll_y = int(max_scroll_y * s_curve)
+            view = tall_canvas.crop((0, scroll_y, vp["w"], scroll_y + vp["h"]))
+            frame.paste(view, (vp["x"], vp["y"]))
 
             draw = ImageDraw.Draw(frame)
             cur_x = int(vp["x"] + vp["w"] * (0.26 + 0.40 * math.sin(prog * math.pi * 0.9)))
@@ -1089,7 +1065,7 @@ def main() -> int:
     args = ap.parse_args()
 
     slug = pick_next_slug(args.slug)
-    print(f"=== PursTech OS Agency Studio UGC Factory v6.1 (Chromium HTML5): {slug} ===")
+    print(f"=== PursTech OS Agency Studio UGC Factory v6.2 (Chromium HTML5): {slug} ===")
     script = generate_agency_script(slug)
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -1154,7 +1130,7 @@ def main() -> int:
         now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
         published_count = sum(1 for u in (yt_url, ig_url, fb_url, pin_url) if u)
         status = "published" if published_count > 0 else "qa_passed"
-        summary = f"Agency Studio v6.1 rendered {slug} ({dur:.1f}s) | QA PASS | Published: {published_count}/4 | Drive: {'YES' if drive_url else 'Staging Preview'}"
+        summary = f"Agency Studio v6.2 rendered {slug} ({dur:.1f}s) | QA PASS | Published: {published_count}/4 | Drive: {'YES' if drive_url else 'Staging Preview'}"
         print(summary)
 
         sb_post("ugc_video_queue", {
@@ -1184,7 +1160,7 @@ def main() -> int:
             "department_id": "creative_ugc",
             "sub_department": "Agency Studio v6 (HTML5)",
             "task_type": "ugc_video_render",
-            "title": f"Agency Studio v6.1: {slug} (9:16 & 2:3)",
+            "title": f"Agency Studio v6.2: {slug} (9:16 & 2:3)",
             "status": "approved",
             "updated_at": now_iso,
         })
