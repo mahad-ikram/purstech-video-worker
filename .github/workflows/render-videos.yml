@@ -1,67 +1,56 @@
-name: Render PursTech videos
+name: PursTech OS — Daily UGC Video Factory
 
 on:
+  schedule:
+    - cron: '0 9 * * *'   # Daily 09:00 UTC (staggered)
   workflow_dispatch:
     inputs:
       slug:
-        description: "Tool slug to render (e.g. diff-checker)"
-        required: true
-        default: "diff-checker"
-      only:
-        description: "Optional: limit ratios, e.g. 9x16 or 9x16,1x1"
+        description: "Optional tool slug (leave blank for auto-rotation)"
         required: false
         default: ""
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ugc-video-factory
+  cancel-in-progress: false
+
 jobs:
-  render:
+  render-and-publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-
+    timeout-minutes: 30
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
-
-      - name: Install ffmpeg and fonts
+          python-version: '3.12'
+      - name: Install FFmpeg & Fonts
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg fonts-noto-color-emoji fonts-dejavu-core
-          mkdir -p ~/.fonts
-          for f in Regular Medium SemiBold Bold ExtraBold; do
-            curl -sSL -o ~/.fonts/Poppins-$f.ttf \
-              "https://github.com/google/fonts/raw/main/ofl/poppins/Poppins-$f.ttf"
-          done
-          fc-cache -f
-          fc-list | grep -i poppins | head -3
-
-      - name: Install Python deps
+          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+      - name: Install Python Deps & Playwright Chromium
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           python -m playwright install chromium
           python -m playwright install-deps chromium
-
-      - name: Render
+      - name: Run Autonomous UGC Video Factory
         env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          SUPABASE_BUCKET: videos
-        run: |
-          ARGS="--slug ${{ github.event.inputs.slug }}"
-          if [ -n "${{ github.event.inputs.only }}" ]; then
-            ARGS="$ARGS --only ${{ github.event.inputs.only }}"
-          fi
-          python render.py $ARGS
-
-      - name: Upload artifacts
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: purstech-${{ github.event.inputs.slug }}
-          path: out/*.mp4
-          if-no-files-found: warn
-          retention-days: 14
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_MEDIA_REFRESH_TOKEN: ${{ secrets.GOOGLE_MEDIA_REFRESH_TOKEN }}
+          GDRIVE_OUTPUT_FOLDER_ID: ${{ secrets.GDRIVE_OUTPUT_FOLDER_ID }}
+          META_SYSTEM_USER_TOKEN: ${{ secrets.META_SYSTEM_USER_TOKEN }}
+          FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          PINTEREST_CLIENT_ID: ${{ secrets.PINTEREST_CLIENT_ID }}
+          PINTEREST_CLIENT_SECRET: ${{ secrets.PINTEREST_CLIENT_SECRET }}
+          PINTEREST_REFRESH_TOKEN: ${{ secrets.PINTEREST_REFRESH_TOKEN }}
+          PINTEREST_BOARD_ID: ${{ secrets.PINTEREST_BOARD_ID }}
+        run: python3 ugc_factory.py --slug "${{ github.event.inputs.slug }}"
