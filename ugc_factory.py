@@ -60,14 +60,20 @@ def sb_headers(content_type: str = "application/json") -> dict[str, str]:
     }
 
 
-def sb_post(table: str, payload: dict[str, Any]) -> dict[str, Any] | None:
+def sb_post(table: str, payload: dict[str, Any], on_conflict: str | None = None) -> dict[str, Any] | None:
     if not (SUPABASE_URL and SUPABASE_KEY):
         return None
     try:
-        r = requests.post(f"{SUPABASE_URL}/rest/v1/{table}", headers=sb_headers(), json=payload, timeout=20)
+        url = f"{SUPABASE_URL}/rest/v1/{table}"
+        hdrs = sb_headers()
+        if on_conflict:
+            url += f"?on_conflict={on_conflict}"
+            hdrs["Prefer"] = "resolution=merge-duplicates,return=representation"
+        r = requests.post(url, headers=hdrs, json=payload, timeout=20)
         if r.ok:
             data = r.json()
             return data[0] if isinstance(data, list) and data else data
+        print(f"[ERROR] Supabase POST {table} -> HTTP {r.status_code}: {r.text[:300]}")
     except Exception as e:
         print(f"[WARN] Supabase POST {table}: {e}")
     return None
@@ -1106,45 +1112,43 @@ def main() -> int:
         if public_staging_url and drive_url:
             delete_supabase_staging(staging_key)
 
+        now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
         published_count = sum(1 for u in (yt_url, ig_url, fb_url, pin_url) if u)
-        status = "published" if published_count > 0 else ("archived" if (drive_url or keep_staging) else "rendered")
+        status = "published" if published_count > 0 else "qa_passed"
+        summary = f"Agency Studio v5 rendered {slug} ({dur:.1f}s) | QA PASS | Published: {published_count}/4 | Drive: {'YES' if drive_url else 'Staging Preview'}"
+        print(summary)
 
         sb_post("ugc_video_queue", {
             "tool_slug": slug,
-            "script_json": script,
-            "voiceover_model": "edge-tts:en-US-AndrewNeural+120bpm-StudioBeat",
+            "title": script["title"],
             "status": status,
-            "qa_passed": True,
-            "gdrive_url": drive_url,
+            "drive_url": drive_url,
             "supabase_staging_url": keep_staging,
-            "youtube_url": yt_url,
-            "instagram_url": ig_url,
-            "facebook_url": fb_url,
+            "yt_url": yt_url,
+            "fb_url": fb_url,
+            "ig_url": ig_url,
             "pinterest_url": pin_url,
-            "published_at": dt.datetime.now(dt.timezone.utc).isoformat() if published_count else None,
+            "ffprobe_ok": qa_ok,
         })
-
+        sb_post("company_departments", {
+            "id": "creative_ugc",
+            "name": "Creative & UGC Marketing",
+            "sub_departments": "Scriptwriter, Playwright Renderer, Omni-Publisher",
+            "workflow_file": "render-videos.yml",
+            "cron_utc": "Daily 09:00 UTC",
+            "status": "idle",
+            "last_run_at": now_iso,
+            "last_result": summary,
+            "updated_at": now_iso,
+        }, on_conflict="id")
         sb_post("company_tasks", {
             "department_id": "creative_ugc",
-            "task_type": "ugc_video_factory_v5",
-            "title": f"Agency Studio v5 Video: {slug}",
+            "sub_department": "Agency Studio v5",
+            "task_type": "ugc_video_render",
+            "title": f"Agency Studio v5: {slug} (9:16 & 2:3)",
             "status": "approved",
-            "stage_a_passed": True,
-            "stage_b_passed": True,
-            "result_summary": f"Agency Studio v5 rendered {slug} ({dur:.1f}s) | QA PASS | Published: {published_count}/4 | Drive: {'YES' if drive_url else 'Staging Preview'}",
+            "updated_at": now_iso,
         })
-
-        if SUPABASE_URL and SUPABASE_KEY:
-            requests.patch(
-                f"{SUPABASE_URL}/rest/v1/company_departments?id=eq.creative_ugc",
-                headers=sb_headers(),
-                json={
-                    "status": "idle",
-                    "last_run_at": dt.datetime.now(dt.timezone.utc).isoformat(),
-                    "last_summary": f"Agency Studio v5 rendered {slug} ({dur:.1f}s) | Published {published_count}/4 platforms.",
-                },
-                timeout=15,
-            )
 
         print(f"DONE v5.0: {slug} | status={status} | drive={drive_url} | staging={keep_staging}")
         return 0
