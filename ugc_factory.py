@@ -460,12 +460,15 @@ def render_agency_video(
         "-f", "rawvideo", "-vcodec", "rawvideo", "-pix_fmt", "rgb24",
         "-s", f"{w}x{h}", "-r", str(fps), "-i", "-",
         "-i", audio_path,
+        "-t", f"{total_frames / fps:.3f}",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "128k",
-        "-shortest", "-movflags", "+faststart",
+        "-movflags", "+faststart",
         out_mp4,
     ]
-    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    ff_err_path = f"{out_mp4}.ffmpeg.log"
+    ff_err_f = open(ff_err_path, "wb")
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=ff_err_f)
 
     bullets = script.get("bullets") or ["100% Free Forever", "Zero Login Required", "Runs Locally in Browser"]
     url_display = f"purstech.com/tools/{slug}"
@@ -546,12 +549,25 @@ def render_agency_video(
         if sample_frame_out and f_idx == int(total_frames * 0.45):
             img.save(sample_frame_out)
 
-        proc.stdin.write(img.tobytes())
+        try:
+            proc.stdin.write(img.tobytes())
+        except BrokenPipeError:
+            break
 
-    proc.stdin.close()
+    try:
+        proc.stdin.close()
+    except Exception:
+        pass
     proc.wait()
+    ff_err_f.close()
     if proc.returncode != 0:
-        raise RuntimeError(f"FFmpeg exited with code {proc.returncode}")
+        err_tail = ""
+        try:
+            with open(ff_err_path, "r", errors="replace") as ef:
+                err_tail = ef.read()[-1500:]
+        except Exception:
+            pass
+        raise RuntimeError(f"FFmpeg exited with code {proc.returncode}:\n{err_tail}")
 
 
 def get_google_token() -> str | None:
@@ -720,7 +736,7 @@ def main() -> int:
     args = ap.parse_args()
 
     slug = pick_next_slug(args.slug)
-    print(f"=== PursTech OS Agency UGC Factory v4: {slug} ===")
+    print(f"=== PursTech OS Agency UGC Factory v4.1: {slug} ===")
     script = generate_agency_script(slug)
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -737,7 +753,7 @@ def main() -> int:
         subprocess.run(
             [
                 "ffmpeg", "-y", "-i", tts_mp3, "-i", bed_wav,
-                "-filter_complex", "[0:a]loudnorm=I=-15:TP=-1.5:LRA=11[v];[1:a]volume=0.28[b];[v][b]amix=inputs=2:duration=first[a]",
+                "-filter_complex", "[0:a]loudnorm=I=-15:TP=-1.5:LRA=11[v];[1:a]volume=0.28[b];[v][b]amix=inputs=2:duration=longest:dropout_transition=2[a]",
                 "-map", "[a]", "-c:a", "aac", "-b:a", "128k", mix_m4a,
             ],
             check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
