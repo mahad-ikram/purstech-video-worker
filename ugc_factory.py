@@ -22,6 +22,8 @@ import json
 import math
 import os
 import re
+import statistics
+import xml.etree.ElementTree as ET
 import subprocess
 import sys
 import tempfile
@@ -125,7 +127,7 @@ def fetch_live_sitemap_tool_slugs() -> list[str]:
     try:
         r = requests.get(f"{SITE_BASE}/sitemap.xml", timeout=20)
         if r.ok:
-            slugs = re.findall(r"https?://(?:www\.)?purstech\.com/tools/([a-z0-9-]+)</loc>", r.text)
+            slugs = [s.lower() for s in re.findall(r"https?://(?:www\.)?purstech\.com/tools/([a-zA-Z0-9-]+?)/?\s*</loc>", r.text)]
             seen = []
             for s in slugs:
                 if s not in seen and s != "tools":
@@ -152,7 +154,11 @@ def verify_slug_live(slug: str) -> bool:
         return False
 
 
-def pick_next_slug(requested_slug: str) -> str:
+def pick_next_slug(
+    requested_slug: str,
+    trends: list[str] | None = None,
+    breakouts: list[dict[str, Any]] | None = None,
+) -> str:
     if requested_slug and requested_slug.strip():
         cand = requested_slug.strip().lower()
         if verify_slug_live(cand):
@@ -161,28 +167,254 @@ def pick_next_slug(requested_slug: str) -> str:
 
     used: set[str] = set()
     if SUPABASE_URL and SUPABASE_KEY:
-        try:
-            r = requests.get(
-                f"{SUPABASE_URL}/rest/v1/ugc_video_queue?select=tool_slug&order=created_at.desc&limit=80",
-                headers=sb_headers(),
-                timeout=15,
-            )
-            if r.ok:
-                used = {row.get("tool_slug", "") for row in r.json()}
-        except Exception:
-            pass
+        for q_url in (
+            f"{SUPABASE_URL}/rest/v1/ugc_video_queue?select=tool_slug&order=created_at.desc&limit=80",
+            f"{SUPABASE_URL}/rest/v1/ugc_video_queue?select=tool_slug&limit=80",
+        ):
+            try:
+                r = requests.get(q_url, headers=sb_headers(), timeout=15)
+                if r.ok:
+                    used = {str(row.get("tool_slug", "")).strip().lower() for row in r.json() if row.get("tool_slug")}
+                    break
+            except Exception:
+                continue
 
     live_slugs = fetch_live_sitemap_tool_slugs()
-    for s in live_slugs:
-        if s not in used and verify_slug_live(s):
-            return s
-    for s in live_slugs:
+    unused = [s for s in live_slugs if s not in used]
+    pool = unused if unused else live_slugs
+
+    # Score pool against live Google Trends RSS + YouTube Competitor Breakouts
+    trend_blob = " ".join((trends or []) + [str(b.get("title", "")) for b in (breakouts or [])]).lower()
+    if trend_blob:
+        def trend_score(sl: str) -> int:
+            toks = [t for t in sl.split("-") if len(t) >= 3 and t not in ("tool", "free", "online", "generator")]
+            return sum(2 for t in toks if t in trend_blob)
+        pool = sorted(pool, key=trend_score, reverse=True)
+
+    for s in pool:
         if verify_slug_live(s):
             return s
     return "youtube-thumbnail-downloader"
 
 
-def generate_agency_script(slug: str) -> dict[str, Any]:
+
+# ============================================================================
+# YOUTUBE ALGORITHM INTELLIGENCE SUITE (Ported from MetaboMetric Production)
+# 1. 0-Quota YouTube Search Autocomplete SEO Keyword Harvester
+# 2. 0-Quota Google Trends US Tech/AI RSS Radar
+# 3. 0-Quota Atom RSS + 1-Unit videos.list Competitor Outlier Radar
+# 4. 100-Point YouTube Studio Retention Heatmap (elapsedVideoTimeRatio)
+# 5. Self-Learning Script Lessons & Winning Hooks Feedback Loop
+# ============================================================================
+
+TECH_COMPETITOR_HANDLES = [
+    "@KevinStratvert",
+    "@Fireship",
+    "@JeffSu",
+    "@NetworkChuck",
+    "@mattvidpro",
+]
+ATOM_NS = {"atom": "http://www.w3.org/2005/Atom", "yt": "http://www.youtube.com/xml/schemas/2015"}
+
+
+def fetch_youtube_autocomplete(seed: str, limit: int = 10) -> list[str]:
+    """0-quota live YouTube Search Autocomplete for exact real viewer search phrases."""
+    try:
+        r = requests.get(
+            "https://suggestqueries.google.com/complete/search",
+            params={"client": "firefox", "ds": "yt", "hl": "en", "gl": "us", "q": seed},
+            timeout=12,
+        )
+        if r.ok:
+            data = r.json()
+            if isinstance(data, list) and len(data) >= 2 and isinstance(data[1], list):
+                return [str(x).strip() for x in data[1][:limit] if x]
+    except Exception:
+        pass
+    return []
+
+
+def fetch_tech_google_trends_rss(geo: str = "US", limit: int = 15) -> list[str]:
+    """0-quota real-time Google Trends US RSS headlines."""
+    try:
+        r = requests.get("https://trends.google.com/trending/rss", params={"geo": geo}, timeout=15)
+        if r.ok:
+            root = ET.fromstring(r.text)
+            return [el.text.strip() for el in root.findall(".//item/title") if el.text][:limit]
+    except Exception:
+        pass
+    return []
+
+
+def scan_tech_competitor_breakouts(yt_token: str | None) -> list[dict[str, Any]]:
+    """0-quota Atom RSS + 1-unit videos.list to spot tech/productivity videos hitting >=1.45x median views."""
+    if not yt_token:
+        return []
+    vid_to_ch: dict[str, str] = {}
+    vid_titles: dict[str, str] = {}
+    hdrs = {"Authorization": f"Bearer {yt_token}"}
+    for handle in TECH_COMPETITOR_HANDLES:
+        try:
+            r = requests.get(
+                "https://www.googleapis.com/youtube/v3/channels",
+                params={"part": "id", "forHandle": handle.lstrip("@")},
+                headers=hdrs,
+                timeout=12,
+            )
+            items = (r.json().get("items") or []) if r.ok else []
+            if not items:
+                continue
+            cid = items[0]["id"]
+            rr = requests.get(f"https://www.youtube.com/feeds/videos.xml?channel_id={cid}", timeout=12)
+            if not rr.ok:
+                continue
+            root = ET.fromstring(rr.text)
+            for entry in root.findall("atom:entry", ATOM_NS)[:6]:
+                vel = entry.find("yt:videoId", ATOM_NS)
+                tel = entry.find("atom:title", ATOM_NS)
+                if vel is not None and vel.text:
+                    vid_to_ch[vel.text.strip()] = handle
+                    vid_titles[vel.text.strip()] = (tel.text or "").strip() if tel is not None else ""
+        except Exception:
+            continue
+
+    all_vids = list(vid_to_ch.keys())[:40]
+    if not all_vids:
+        return []
+    try:
+        vr = requests.get(
+            "https://www.googleapis.com/youtube/v3/videos",
+            params={"part": "statistics,snippet", "id": ",".join(all_vids)},
+            headers=hdrs,
+            timeout=15,
+        )
+        items = (vr.json().get("items") or []) if vr.ok else []
+        if vr.ok:
+            log_quota("youtube", "videos.list", len(TECH_COMPETITOR_HANDLES) + 1)
+    except Exception:
+        return []
+
+    by_ch: dict[str, list[float]] = {}
+    rows = []
+    for it in items:
+        vid = it["id"]
+        ch = vid_to_ch.get(vid, "")
+        views = float((it.get("statistics") or {}).get("viewCount") or 0)
+        by_ch.setdefault(ch, []).append(views)
+        rows.append({"vid": vid, "channel": ch, "title": vid_titles.get(vid) or (it.get("snippet") or {}).get("title", ""), "views": int(views)})
+
+    outliers = []
+    for rw in rows:
+        ch_v = by_ch.get(rw["channel"]) or [1.0]
+        med = statistics.median(ch_v) if len(ch_v) >= 3 else max(1.0, sum(ch_v) / len(ch_v))
+        mult = round(rw["views"] / max(1.0, med), 2)
+        if mult >= 1.45 and rw["title"]:
+            outliers.append({**rw, "multiple": mult})
+    outliers.sort(key=lambda x: x["multiple"], reverse=True)
+    return outliers[:6]
+
+
+def fetch_100pt_retention_heatmap(video_id: str, yt_token: str) -> dict[str, Any]:
+    """Queries YouTube Analytics API v2 elapsedVideoTimeRatio for true 100-bucket retention heatmap."""
+    end_d = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
+    start_d = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=30)).strftime("%Y-%m-%d")
+    try:
+        r = requests.get(
+            "https://youtubeanalytics.googleapis.com/v2/reports",
+            params={
+                "ids": "channel==MINE",
+                "startDate": start_d,
+                "endDate": end_d,
+                "dimensions": "elapsedVideoTimeRatio",
+                "metrics": "audienceWatchRatio,relativeRetentionPerformance",
+                "filters": f"video=={video_id}",
+            },
+            headers={"Authorization": f"Bearer {yt_token}"},
+            timeout=20,
+        )
+        if not r.ok:
+            return {}
+        rows = r.json().get("rows") or []
+        if not rows:
+            return {}
+        intro_vals = [float(rw[1]) * 100.0 for rw in rows if float(rw[0]) <= 0.15]
+        avg_ret = round(sum(float(rw[1]) * 100.0 for rw in rows) / len(rows), 1)
+        peaks = [round(float(rw[0]), 2) for rw in rows if len(rw) >= 3 and float(rw[2] or 0) >= 1.15]
+        return {
+            "intro_retention_pct": round(min(intro_vals), 1) if intro_vals else avg_ret,
+            "avg_retention_pct": avg_ret,
+            "rewatch_peaks": peaks[:3],
+        }
+    except Exception:
+        return {}
+
+
+def run_youtube_feedback_loop(yt_token: str | None) -> dict[str, Any]:
+    """Pulls recent PursTech Shorts views & 100-pt retention heatmaps to teach the AI winning hooks."""
+    intel: dict[str, Any] = {"winning_titles": [], "avoid_notes": [], "avg_intro_pct": None, "scanned": 0}
+    if not yt_token:
+        return intel
+    hdrs = {"Authorization": f"Bearer {yt_token}"}
+    try:
+        ch = requests.get("https://www.googleapis.com/youtube/v3/channels", params={"part": "contentDetails", "mine": "true"}, headers=hdrs, timeout=15)
+        items = (ch.json().get("items") or []) if ch.ok else []
+        if not items:
+            return intel
+        uploads_pid = items[0]["contentDetails"]["relatedPlaylists"]["uploads"]
+        pl = requests.get("https://www.googleapis.com/youtube/v3/playlistItems", params={"part": "contentDetails", "playlistId": uploads_pid, "maxResults": 15}, headers=hdrs, timeout=15)
+        vids = [it["contentDetails"]["videoId"] for it in ((pl.json().get("items") or []) if pl.ok else [])]
+        if not vids:
+            return intel
+        vr = requests.get("https://www.googleapis.com/youtube/v3/videos", params={"part": "snippet,statistics", "id": ",".join(vids)}, headers=hdrs, timeout=15)
+        videos = (vr.json().get("items") or []) if vr.ok else []
+        if not videos:
+            return intel
+        views_list = [float((v.get("statistics") or {}).get("viewCount") or 0) for v in videos]
+        med = statistics.median(views_list) if len(views_list) >= 3 else max(10.0, sum(views_list) / len(views_list))
+        intros = []
+        for idx, v in enumerate(videos[:8]):
+            vid = v["id"]
+            title = (v.get("snippet") or {}).get("title", "")
+            views = float((v.get("statistics") or {}).get("viewCount") or 0)
+            hm = fetch_100pt_retention_heatmap(vid, yt_token) if idx < 5 else {}
+            if hm.get("intro_retention_pct"):
+                intros.append(hm["intro_retention_pct"])
+                if hm["intro_retention_pct"] < 62.0:
+                    intel["avoid_notes"].append(f"Hook dropped early ({hm['intro_retention_pct']}% intro) on '{title[:45]}' -> open with a sharper visual pain-point in first 1.5s.")
+            if views >= max(50.0, med * 1.4):
+                intel["winning_titles"].append(f"{title} ({int(views)} views)")
+        intel["scanned"] = len(videos)
+        if intros:
+            intel["avg_intro_pct"] = round(sum(intros) / len(intros), 1)
+        print(f"[ALGO INTEL] Scanned {intel['scanned']} channel videos | avg_intro={intel['avg_intro_pct']}% | winners={len(intel['winning_titles'])}")
+    except Exception as e:
+        print(f"[WARN] YouTube feedback loop skipped: {e}")
+    return intel
+
+
+def build_youtube_seo_description(summary_line: str, bullets: list[str], slug: str, hashtags: list[str]) -> str:
+    """Algorithm-first YouTube Shorts description: keyword + clickable link in top 2 lines + crisp hashtags."""
+    tool_url = f"{SITE_BASE}/tools/{slug}"
+    clean_tags = []
+    for h in hashtags:
+        t = "#" + re.sub(r"[^a-zA-Z0-9]", "", str(h))
+        if len(t) > 2 and t.lower() not in [x.lower() for x in clean_tags]:
+            clean_tags.append(t)
+    if "#Shorts" not in clean_tags:
+        clean_tags.insert(0, "#Shorts")
+    if "#PursTech" not in clean_tags:
+        clean_tags.append("#PursTech")
+    b_lines = "\n".join(f"• {b}" for b in bullets[:3])
+    return (
+        f"{summary_line}\n"
+        f"Try it 100% free (no login): {tool_url}\n\n"
+        f"Why creators & developers switch to PursTech:\n"
+        f"{b_lines}\n\n"
+        f"Explore 70+ free browser-based tools: {SITE_BASE}\n\n"
+        f"{' '.join(clean_tags[:5])}"
+    )
+
+def generate_agency_script(slug: str, seo_keywords: list[str] | None = None, algo_intel: dict[str, Any] | None = None, breakouts: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """Generates a tight, tool-specific agency script and sanitizes all Markdown."""
     tool_name = slug.replace("-", " ").title()
     words_list = tool_name.split()
@@ -204,18 +436,29 @@ def generate_agency_script(slug: str) -> dict[str, Any]:
         "caption": f"Stop paying for {tool_name} tools. Try it free at {SITE_BASE}/tools/{slug} #purstech #freetools #productivity #webtools",
     }
 
+    kw_hint = ", ".join((seo_keywords or [])[:8]) or f"free {tool_name.lower()}, {tool_name.lower()} online"
+    win_hint = "; ".join(((algo_intel or {}).get("winning_titles") or [])[:3]) or "None yet"
+    avoid_hint = "; ".join(((algo_intel or {}).get("avoid_notes") or [])[:2]) or "Keep first 1.5s ultra-punchy"
+    brk_hint = "; ".join([f"{b['title']} ({b['multiple']}x)" for b in (breakouts or [])[:3]]) or "None"
+
     prompt = (
-        f"You are a senior SaaS motion-graphics creative director writing a crisp 18-second vertical promo reel "
-        f"for the free browser tool '{tool_name}' on PursTech ({SITE_BASE}/tools/{slug}). "
-        f"IMPORTANT: Plain text ONLY — NEVER use markdown asterisks (**), underscores, hashes, or emojis anywhere. "
+        f"You are a senior YouTube Shorts algorithm strategist & SaaS motion-graphics creative director writing a high-retention 16-second vertical reel "
+        f"for the free browser tool '{tool_name}' on PursTech ({SITE_BASE}/tools/{slug}).\n"
+        f"LIVE YOUTUBE SEARCH AUTOCOMPLETE KEYWORDS: {kw_hint}\n"
+        f"CHANNEL RETENTION & WINNING HOOKS: Winners=[{win_hint}] | Fix=[{avoid_hint}]\n"
+        f"TRENDING TECH BREAKOUT TITLES: {brk_hint}\n"
+        f"IMPORTANT: Plain text ONLY — NEVER use markdown asterisks (**), underscores, hashes, or emojis anywhere.\n"
         f"Return STRICT JSON ONLY with keys:\n"
         f"- hook_kicker: 3-4 punchy uppercase plain words (e.g. 'STOP USING SKETCHY SITES')\n"
         f"- hook_line1: EXACTLY 2 short bold uppercase words (max 15 chars total) SPECIFIC to '{tool_name}' (e.g. '4K YOUTUBE', 'INSTANT PDF')\n"
         f"- hook_line2: EXACTLY 2 short bold uppercase words (max 15 chars total) completing the punchline (e.g. 'THUMBS FREE', 'IN 1 CLICK')\n"
-        f"- narration: 42-48 spoken words in ONE smooth continuous flow, NEVER use possessive PursTech's (say PursTech instead so TTS pronounces it cleanly), ending smoothly with 'Try it free right now at PursTech dot com.'\n"
+        f"- narration: 42-48 spoken words in ONE smooth continuous flow, naturally weaving the #1 search keyword, NEVER use possessive PursTech's (say PursTech instead), ending smoothly with 'Try it free right now at PursTech dot com.'\n"
         f"- bullets: array of EXACTLY 3 ultra-punchy plain benefits (3-4 words each, specific to '{tool_name}')\n"
-        f"- title: catchy YouTube Shorts title <= 72 chars\n"
-        f"- caption: engaging social caption with {SITE_BASE}/tools/{slug} and 4 hashtags\n"
+        f"- title: high-CTR YouTube Shorts search+curiosity title <= 70 chars packing the top autocomplete keyword\n"
+        f"- alt_title: second A/B test YouTube title <= 70 chars with a different curiosity angle\n"
+        f"- summary_line: 1 punchy SEO opening sentence for YouTube description packing the top keyword\n"
+        f"- hashtags: array of 4 concise hashtags without # (e.g. ['Shorts','PursTech','FreeTools','Productivity'])\n"
+        f"- tags: array of 10-14 high-intent YouTube search tags combining the autocomplete keywords\n"
     )
 
     raw_data = dict(fallback)
@@ -238,18 +481,21 @@ def generate_agency_script(slug: str) -> dict[str, Any]:
                     raw_data = {**fallback, **json.loads(r.json()["choices"][0]["message"]["content"])}
                     break
             elif prov == "gemini" and GEMINI_API_KEY:
-                r = requests.post(
-                    f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={GEMINI_API_KEY}",
-                    json={"contents": [{"parts": [{"text": prompt}]}]},
-                    timeout=25,
-                )
-                if r.ok:
-                    log_quota("gemini", "gemini-3.8-flash", 1)
-                    txt = r.json()["candidates"][0]["content"]["parts"][0]["text"]
-                    m = re.search(r"\{[\s\S]*\}", txt)
-                    if m:
-                        raw_data = {**fallback, **json.loads(m.group(0))}
-                        break
+                for gmodel in ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-2.5-flash"):
+                    r = requests.post(
+                        f"https://generativelanguage.googleapis.com/v1beta/models/{gmodel}:generateContent?key={GEMINI_API_KEY}",
+                        json={"contents": [{"parts": [{"text": prompt}]}]},
+                        timeout=25,
+                    )
+                    if r.ok:
+                        log_quota("gemini", "gemini-3.8-flash", 1)
+                        txt = r.json()["candidates"][0]["content"]["parts"][0]["text"]
+                        m = re.search(r"\{[\s\S]*\}", txt)
+                        if m:
+                            raw_data = {**fallback, **json.loads(m.group(0))}
+                            break
+                if raw_data != fallback:
+                    break
         except Exception as e:
             print(f"[WARN] {prov} script fallback: {e}")
 
@@ -257,14 +503,30 @@ def generate_agency_script(slug: str) -> dict[str, Any]:
     while len(bullets_clean) < 3:
         bullets_clean.append(fallback["bullets"][len(bullets_clean)])
 
+    hashtags_clean = [clean_text(h) for h in (raw_data.get("hashtags") or ["Shorts", "PursTech", "FreeTools", "WebTools"]) if clean_text(h)][:5]
+    tags_raw = list(raw_data.get("tags") or []) + list(seo_keywords or []) + ["PursTech", "FreeTools", "Shorts", tool_name]
+    tags_clean = []
+    total_tag_chars = 0
+    for tg in tags_raw:
+        t = re.sub(r'[<>\"\']+', "", clean_text(tg))[:38].strip()
+        if not t or t.lower() in [x.lower() for x in tags_clean]:
+            continue
+        if total_tag_chars + len(t) + 2 > 440:
+            break
+        tags_clean.append(t)
+        total_tag_chars += len(t) + 2
+    summary_line = clean_text(raw_data.get("summary_line"), f"Use {tool_name} 100% free in your browser with zero login or watermarks.")
+    seo_desc = build_youtube_seo_description(summary_line, bullets_clean, slug, hashtags_clean)
     return {
         "hook_kicker": clean_text(raw_data.get("hook_kicker"), fallback["hook_kicker"]).upper(),
         "hook_line1": clean_text(raw_data.get("hook_line1"), fallback["hook_line1"]).upper(),
         "hook_line2": clean_text(raw_data.get("hook_line2"), fallback["hook_line2"]).upper(),
         "narration": re.sub(r"\bPursTech['’]s\b", "PursTech", clean_text(raw_data.get("narration"), fallback["narration"]), flags=re.IGNORECASE),
         "bullets": bullets_clean,
-        "title": clean_text(raw_data.get("title"), fallback["title"])[:90],
-        "caption": clean_text(raw_data.get("caption"), fallback["caption"]),
+        "title": clean_text(raw_data.get("title"), fallback["title"])[:78],
+        "alt_title": clean_text(raw_data.get("alt_title"), fallback["title"])[:78],
+        "caption": seo_desc,
+        "tags": tags_clean[:15],
     }
 
 
@@ -961,7 +1223,7 @@ def delete_supabase_staging(object_key: str):
     )
 
 
-def publish_youtube_short(local_path: str, title: str, description: str, token: str | None) -> str | None:
+def publish_youtube_short(local_path: str, title: str, description: str, token: str | None, tags: list[str] | None = None) -> str | None:
     if not token:
         return None
     try:
@@ -971,7 +1233,7 @@ def publish_youtube_short(local_path: str, title: str, description: str, token: 
             "snippet": {
                 "title": title[:95],
                 "description": desc_final[:4900],
-                "tags": ["PursTech", "FreeTools", "Shorts", "Productivity"],
+                "tags": (tags or ["PursTech", "FreeTools", "Shorts", "Productivity"])[:15],
                 "categoryId": "28",
             },
             "status": {"privacyStatus": "public", "selfDeclaredMadeForKids": False},
@@ -1090,9 +1352,19 @@ def main() -> int:
     ap.add_argument("--slug", default="")
     args = ap.parse_args()
 
-    slug = pick_next_slug(args.slug)
-    print(f"=== PursTech OS Agency Studio UGC Factory v6.5 (Chromium HTML5): {slug} ===")
-    script = generate_agency_script(slug)
+    yt_tok = get_google_token("GOOGLE_MEDIA_REFRESH_TOKEN")
+    drive_tok = get_google_token("GOOGLE_OPS_REFRESH_TOKEN") or yt_tok
+    algo_intel = run_youtube_feedback_loop(yt_tok)
+    trends_rss = fetch_tech_google_trends_rss()
+    breakouts = scan_tech_competitor_breakouts(yt_tok)
+
+    slug = pick_next_slug(args.slug, trends=trends_rss, breakouts=breakouts)
+    tool_label = slug.replace("-", " ")
+    seo_keywords = fetch_youtube_autocomplete(f"free {tool_label}") + fetch_youtube_autocomplete(tool_label)
+    seo_keywords = list(dict.fromkeys(seo_keywords))[:12]
+    print(f"=== PursTech OS Agency Studio v7.1 (YouTube Algorithm & Heatmap Engine): {slug} ===")
+    print(f"[SEO] Autocomplete keywords ({len(seo_keywords)}): {', '.join(seo_keywords[:5])}")
+    script = generate_agency_script(slug, seo_keywords=seo_keywords, algo_intel=algo_intel, breakouts=breakouts)
 
     with tempfile.TemporaryDirectory() as tmp:
         tts_mp3 = os.path.join(tmp, "voice.mp3")
@@ -1135,8 +1407,6 @@ def main() -> int:
             print("ERROR: ffprobe QA failed.")
             return 1
 
-        yt_tok = get_google_token("GOOGLE_MEDIA_REFRESH_TOKEN")
-        drive_tok = get_google_token("GOOGLE_OPS_REFRESH_TOKEN") or yt_tok
         drive_url = upload_to_gdrive(mp4_916, f"PursTech_{slug}_9x16.mp4", drive_tok) if drive_tok else None
         if drive_tok:
             upload_to_gdrive(mp4_23, f"PursTech_{slug}_2x3_Pinterest.mp4", drive_tok)
@@ -1148,7 +1418,7 @@ def main() -> int:
         staging_key = f"staging/{slug}_v6_{stamp}_9x16.mp4"
         public_staging_url = stage_supabase_mp4(mp4_916, staging_key) if (needs_meta_staging or not drive_url) else None
 
-        yt_url = publish_youtube_short(mp4_916, script["title"], script["caption"], yt_tok) if yt_tok else None
+        yt_url = publish_youtube_short(mp4_916, script["title"], script["caption"], yt_tok, tags=script.get("tags")) if yt_tok else None
         if yt_url:
             print(f"[OK] Published YouTube Short: {yt_url}")
         ig_url = publish_ig_reel(public_staging_url, script["caption"]) if public_staging_url else None
@@ -1162,7 +1432,7 @@ def main() -> int:
         now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
         published_count = sum(1 for u in (yt_url, ig_url, fb_url, pin_url) if u)
         status = "published" if published_count > 0 else "qa_passed"
-        summary = f"Agency Studio v6.5 rendered {slug} ({dur:.1f}s) | QA PASS | Published: {published_count}/4 | Drive: {'YES' if drive_url else 'Staging Preview'}"
+        summary = f"Agency Studio v7.1 rendered {slug} ({dur:.1f}s) | QA PASS | Published: {published_count}/4 | Drive: {'YES' if drive_url else 'Staging Preview'} | A/B Alt: {script.get('alt_title', '')[:42]}"
         print(summary)
 
         sb_post("ugc_video_queue", {
@@ -1192,12 +1462,12 @@ def main() -> int:
             "department_id": "creative_ugc",
             "sub_department": "Agency Studio v6 (HTML5)",
             "task_type": "ugc_video_render",
-            "title": f"Agency Studio v6.5: {slug} (9:16 & 2:3)",
+            "title": f"Agency Studio v7.1: {slug} (9:16 & 2:3)",
             "status": "approved",
             "updated_at": now_iso,
         })
 
-        print(f"DONE v6.5: {slug} | status={status} | drive={drive_url} | staging={keep_staging}")
+        print(f"DONE v7.1: {slug} | status={status} | drive={drive_url} | staging={keep_staging}")
         return 0
 
 
