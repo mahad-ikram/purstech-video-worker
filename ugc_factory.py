@@ -1223,12 +1223,36 @@ def delete_supabase_staging(object_key: str):
     )
 
 
-def publish_youtube_short(local_path: str, title: str, description: str, token: str | None, tags: list[str] | None = None) -> str | None:
+
+def compute_next_peak_publish_at(best_hour_utc: int | None = None) -> str:
+    """Computes next optimal Tier-1 US/Global tech peak publish slot (default 17:00 UTC = 12pm EST / 10pm PKT)."""
+    target_hour = best_hour_utc if (best_hour_utc is not None and 0 <= best_hour_utc <= 23) else 17
+    now = dt.datetime.now(dt.timezone.utc)
+    slot = now.replace(hour=target_hour, minute=0, second=0, microsecond=0)
+    # Must be at least 30 minutes in the future for YouTube publishAt
+    if slot <= now + dt.timedelta(minutes=30):
+        slot += dt.timedelta(days=1)
+    return slot.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+def publish_youtube_short(
+    local_path: str,
+    title: str,
+    description: str,
+    token: str | None,
+    tags: list[str] | None = None,
+    publish_at: str | None = None,
+) -> str | None:
     if not token:
         return None
     try:
         file_size = os.path.getsize(local_path)
         desc_final = description if "#shorts" in description.lower() else f"{description}\n\n#Shorts #PursTech #FreeTools"
+        status_obj: dict[str, Any] = {"selfDeclaredMadeForKids": False}
+        if publish_at:
+            status_obj["privacyStatus"] = "private"
+            status_obj["publishAt"] = publish_at
+        else:
+            status_obj["privacyStatus"] = "public"
         meta = {
             "snippet": {
                 "title": title[:95],
@@ -1236,7 +1260,7 @@ def publish_youtube_short(local_path: str, title: str, description: str, token: 
                 "tags": (tags or ["PursTech", "FreeTools", "Shorts", "Productivity"])[:15],
                 "categoryId": "28",
             },
-            "status": {"privacyStatus": "public", "selfDeclaredMadeForKids": False},
+            "status": status_obj,
         }
         init = requests.post(
             "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status",
@@ -1350,6 +1374,7 @@ def publish_pinterest_video_pin(local_path: str, title: str, desc: str, link: st
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--slug", default="")
+    ap.add_argument("--publish-mode", default="scheduled", choices=["scheduled", "now"])
     args = ap.parse_args()
 
     yt_tok = get_google_token("GOOGLE_MEDIA_REFRESH_TOKEN")
@@ -1362,7 +1387,7 @@ def main() -> int:
     tool_label = slug.replace("-", " ")
     seo_keywords = fetch_youtube_autocomplete(f"free {tool_label}") + fetch_youtube_autocomplete(tool_label)
     seo_keywords = list(dict.fromkeys(seo_keywords))[:12]
-    print(f"=== PursTech OS Agency Studio v7.1 (YouTube Algorithm & Heatmap Engine): {slug} ===")
+    print(f"=== PursTech OS Agency Studio v7.2 (YouTube Algorithm & Heatmap Engine): {slug} ===")
     print(f"[SEO] Autocomplete keywords ({len(seo_keywords)}): {', '.join(seo_keywords[:5])}")
     script = generate_agency_script(slug, seo_keywords=seo_keywords, algo_intel=algo_intel, breakouts=breakouts)
 
@@ -1418,9 +1443,10 @@ def main() -> int:
         staging_key = f"staging/{slug}_v6_{stamp}_9x16.mp4"
         public_staging_url = stage_supabase_mp4(mp4_916, staging_key) if (needs_meta_staging or not drive_url) else None
 
-        yt_url = publish_youtube_short(mp4_916, script["title"], script["caption"], yt_tok, tags=script.get("tags")) if yt_tok else None
+        pub_slot = compute_next_peak_publish_at() if args.publish_mode == "scheduled" else None
+        yt_url = publish_youtube_short(mp4_916, script["title"], script["caption"], yt_tok, tags=script.get("tags"), publish_at=pub_slot) if yt_tok else None
         if yt_url:
-            print(f"[OK] Published YouTube Short: {yt_url}")
+            print(f"[OK] YouTube Short ({'Scheduled ' + pub_slot if pub_slot else 'Live Now'}): {yt_url}")
         ig_url = publish_ig_reel(public_staging_url, script["caption"]) if public_staging_url else None
         fb_url = publish_fb_reel(public_staging_url, script["caption"]) if public_staging_url else None
         pin_url = publish_pinterest_video_pin(mp4_23, script["title"], script["caption"], f"{SITE_BASE}/tools/{slug}")
@@ -1432,7 +1458,7 @@ def main() -> int:
         now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
         published_count = sum(1 for u in (yt_url, ig_url, fb_url, pin_url) if u)
         status = "published" if published_count > 0 else "qa_passed"
-        summary = f"Agency Studio v7.1 rendered {slug} ({dur:.1f}s) | QA PASS | Published: {published_count}/4 | Drive: {'YES' if drive_url else 'Staging Preview'} | A/B Alt: {script.get('alt_title', '')[:42]}"
+        summary = f"Agency Studio v7.2 rendered {slug} ({dur:.1f}s) | QA PASS | Published: {published_count}/4 | Drive: {'YES' if drive_url else 'Staging Preview'} | A/B Alt: {script.get('alt_title', '')[:42]}"
         print(summary)
 
         sb_post("ugc_video_queue", {
@@ -1462,12 +1488,12 @@ def main() -> int:
             "department_id": "creative_ugc",
             "sub_department": "Agency Studio v6 (HTML5)",
             "task_type": "ugc_video_render",
-            "title": f"Agency Studio v7.1: {slug} (9:16 & 2:3)",
+            "title": f"Agency Studio v7.2: {slug} (9:16 & 2:3)",
             "status": "approved",
             "updated_at": now_iso,
         })
 
-        print(f"DONE v7.1: {slug} | status={status} | drive={drive_url} | staging={keep_staging}")
+        print(f"DONE v7.2: {slug} | status={status} | drive={drive_url} | staging={keep_staging}")
         return 0
 
 
