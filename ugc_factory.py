@@ -880,10 +880,10 @@ def render_agency_video(
         raise RuntimeError(f"FFmpeg exited with code {proc.returncode}:\n{err_tail}")
 
 
-def get_google_token() -> str | None:
+def get_google_token(refresh_env: str = "GOOGLE_MEDIA_REFRESH_TOKEN") -> str | None:
     cid = os.environ.get("GOOGLE_CLIENT_ID", "")
     sec = os.environ.get("GOOGLE_CLIENT_SECRET", "")
-    ref = os.environ.get("GOOGLE_MEDIA_REFRESH_TOKEN", "")
+    ref = os.environ.get(refresh_env, "")
     if not (cid and sec and ref):
         return None
     r = requests.post(
@@ -891,37 +891,44 @@ def get_google_token() -> str | None:
         data={"client_id": cid, "client_secret": sec, "refresh_token": ref, "grant_type": "refresh_token"},
         timeout=20,
     )
-    return r.json().get("access_token") if r.ok else None
+    if not r.ok:
+        print(f"[WARN] Google OAuth ({refresh_env}) HTTP {r.status_code}: {r.text[:220]}")
+        return None
+    return r.json().get("access_token")
 
 
 def upload_to_gdrive(local_path: str, filename: str, token: str) -> str | None:
-    folder_id = os.environ.get("GDRIVE_OUTPUT_FOLDER_ID", "")
-    meta = {"name": filename}
-    if folder_id:
-        meta["parents"] = [folder_id]
-    boundary = "purstech_drive_boundary"
-    with open(local_path, "rb") as f:
-        mp4_bytes = f.read()
-    body = (
-        f"--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n"
-        f"{json.dumps(meta)}\r\n--{boundary}\r\nContent-Type: video/mp4\r\n\r\n"
-    ).encode("utf-8") + mp4_bytes + f"\r\n--{boundary}--".encode("utf-8")
-    r = requests.post(
-        "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink",
-        headers={"Authorization": f"Bearer {token}", "Content-Type": f"multipart/related; boundary={boundary}"},
-        data=body,
-        timeout=120,
-    )
-    if r.ok:
-        fid = r.json().get("id")
-        if fid:
-            requests.post(
-                f"https://www.googleapis.com/drive/v3/files/{fid}/permissions",
-                headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-                json={"role": "reader", "type": "anyone"},
-                timeout=15,
-            )
-            return f"https://drive.google.com/file/d/{fid}/view"
+    try:
+        folder_id = os.environ.get("GDRIVE_OUTPUT_FOLDER_ID", "").strip()
+        meta: dict[str, Any] = {"name": filename}
+        if folder_id:
+            meta["parents"] = [folder_id]
+        boundary = "purstech_drive_boundary"
+        with open(local_path, "rb") as f:
+            mp4_bytes = f.read()
+        body = (
+            f"--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n"
+            f"{json.dumps(meta)}\r\n--{boundary}\r\nContent-Type: video/mp4\r\n\r\n"
+        ).encode("utf-8") + mp4_bytes + f"\r\n--{boundary}--".encode("utf-8")
+        r = requests.post(
+            "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink",
+            headers={"Authorization": f"Bearer {token}", "Content-Type": f"multipart/related; boundary={boundary}"},
+            data=body,
+            timeout=120,
+        )
+        if r.ok:
+            fid = r.json().get("id")
+            if fid:
+                requests.post(
+                    f"https://www.googleapis.com/drive/v3/files/{fid}/permissions",
+                    headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+                    json={"role": "reader", "type": "anyone"},
+                    timeout=15,
+                )
+                return f"https://drive.google.com/file/d/{fid}/view"
+        print(f"[ERROR] Google Drive upload HTTP {r.status_code}: {r.text[:300]}")
+    except Exception as e:
+        print(f"[ERROR] Google Drive upload exception: {e}")
     return None
 
 
@@ -958,26 +965,45 @@ def publish_youtube_short(local_path: str, title: str, description: str, token: 
     if not token:
         return None
     try:
+        file_size = os.path.getsize(local_path)
+        desc_final = description if "#shorts" in description.lower() else f"{description}\n\n#Shorts #PursTech #FreeTools"
         meta = {
-            "snippet": {"title": title[:95], "description": description, "tags": ["PursTech", "FreeTools", "Shorts"], "categoryId": "28"},
+            "snippet": {
+                "title": title[:95],
+                "description": desc_final[:4900],
+                "tags": ["PursTech", "FreeTools", "Shorts", "Productivity"],
+                "categoryId": "28",
+            },
             "status": {"privacyStatus": "public", "selfDeclaredMadeForKids": False},
         }
         init = requests.post(
             "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status",
-            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Content-Type": "application/json; charset=UTF-8",
+                "X-Upload-Content-Type": "video/mp4",
+                "X-Upload-Content-Length": str(file_size),
+            },
             json=meta,
             timeout=30,
         )
         upload_url = init.headers.get("Location")
-        if not upload_url:
+        if not init.ok or not upload_url:
+            print(f"[ERROR] YouTube init HTTP {init.status_code}: {init.text[:300]}")
             return None
         with open(local_path, "rb") as f:
-            up = requests.put(upload_url, headers={"Content-Type": "video/mp4"}, data=f.read(), timeout=180)
+            up = requests.put(
+                upload_url,
+                headers={"Content-Type": "video/mp4", "Content-Length": str(file_size)},
+                data=f.read(),
+                timeout=180,
+            )
         if up.ok and up.json().get("id"):
             log_quota("youtube", "videos.insert", 1600)
             return f"https://youtube.com/shorts/{up.json()['id']}"
+        print(f"[ERROR] YouTube upload HTTP {up.status_code}: {up.text[:300]}")
     except Exception as e:
-        print(f"[WARN] YouTube upload skipped: {e}")
+        print(f"[ERROR] YouTube upload exception: {e}")
     return None
 
 
@@ -1065,7 +1091,7 @@ def main() -> int:
     args = ap.parse_args()
 
     slug = pick_next_slug(args.slug)
-    print(f"=== PursTech OS Agency Studio UGC Factory v6.3 (Chromium HTML5): {slug} ===")
+    print(f"=== PursTech OS Agency Studio UGC Factory v6.5 (Chromium HTML5): {slug} ===")
     script = generate_agency_script(slug)
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -1109,16 +1135,22 @@ def main() -> int:
             print("ERROR: ffprobe QA failed.")
             return 1
 
-        gtok = get_google_token()
-        drive_url = upload_to_gdrive(mp4_916, f"PursTech_{slug}_9x16.mp4", gtok) if gtok else None
-        if gtok:
-            upload_to_gdrive(mp4_23, f"PursTech_{slug}_2x3_Pinterest.mp4", gtok)
+        yt_tok = get_google_token("GOOGLE_MEDIA_REFRESH_TOKEN")
+        drive_tok = get_google_token("GOOGLE_OPS_REFRESH_TOKEN") or yt_tok
+        drive_url = upload_to_gdrive(mp4_916, f"PursTech_{slug}_9x16.mp4", drive_tok) if drive_tok else None
+        if drive_tok:
+            upload_to_gdrive(mp4_23, f"PursTech_{slug}_2x3_Pinterest.mp4", drive_tok)
+        if drive_url:
+            print(f"[OK] Archived to 5TB Google Drive: {drive_url}")
 
+        needs_meta_staging = bool(os.environ.get("META_SYSTEM_USER_TOKEN", "").strip())
         stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d_%H%M%S")
         staging_key = f"staging/{slug}_v6_{stamp}_9x16.mp4"
-        public_staging_url = stage_supabase_mp4(mp4_916, staging_key)
+        public_staging_url = stage_supabase_mp4(mp4_916, staging_key) if (needs_meta_staging or not drive_url) else None
 
-        yt_url = publish_youtube_short(mp4_916, script["title"], script["caption"], gtok) if gtok else None
+        yt_url = publish_youtube_short(mp4_916, script["title"], script["caption"], yt_tok) if yt_tok else None
+        if yt_url:
+            print(f"[OK] Published YouTube Short: {yt_url}")
         ig_url = publish_ig_reel(public_staging_url, script["caption"]) if public_staging_url else None
         fb_url = publish_fb_reel(public_staging_url, script["caption"]) if public_staging_url else None
         pin_url = publish_pinterest_video_pin(mp4_23, script["title"], script["caption"], f"{SITE_BASE}/tools/{slug}")
@@ -1130,7 +1162,7 @@ def main() -> int:
         now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
         published_count = sum(1 for u in (yt_url, ig_url, fb_url, pin_url) if u)
         status = "published" if published_count > 0 else "qa_passed"
-        summary = f"Agency Studio v6.3 rendered {slug} ({dur:.1f}s) | QA PASS | Published: {published_count}/4 | Drive: {'YES' if drive_url else 'Staging Preview'}"
+        summary = f"Agency Studio v6.5 rendered {slug} ({dur:.1f}s) | QA PASS | Published: {published_count}/4 | Drive: {'YES' if drive_url else 'Staging Preview'}"
         print(summary)
 
         sb_post("ugc_video_queue", {
@@ -1160,12 +1192,12 @@ def main() -> int:
             "department_id": "creative_ugc",
             "sub_department": "Agency Studio v6 (HTML5)",
             "task_type": "ugc_video_render",
-            "title": f"Agency Studio v6.3: {slug} (9:16 & 2:3)",
+            "title": f"Agency Studio v6.5: {slug} (9:16 & 2:3)",
             "status": "approved",
             "updated_at": now_iso,
         })
 
-        print(f"DONE v6.0: {slug} | status={status} | drive={drive_url} | staging={keep_staging}")
+        print(f"DONE v6.5: {slug} | status={status} | drive={drive_url} | staging={keep_staging}")
         return 0
 
 
