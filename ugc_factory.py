@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import datetime as dt
+import glob
 import html
 import json
 import math
@@ -351,7 +352,7 @@ def fetch_100pt_retention_heatmap(video_id: str, yt_token: str) -> dict[str, Any
 
 def run_youtube_feedback_loop(yt_token: str | None) -> dict[str, Any]:
     """Pulls recent PursTech Shorts views & 100-pt retention heatmaps to teach the AI winning hooks."""
-    intel: dict[str, Any] = {"winning_titles": [], "avoid_notes": [], "avg_intro_pct": None, "scanned": 0}
+    intel: dict[str, Any] = {"winning_titles": [], "avoid_notes": [], "avg_intro_pct": None, "best_hour_utc": None, "scanned": 0}
     if not yt_token:
         return intel
     hdrs = {"Authorization": f"Bearer {yt_token}"}
@@ -383,10 +384,21 @@ def run_youtube_feedback_loop(yt_token: str | None) -> dict[str, Any]:
                     intel["avoid_notes"].append(f"Hook dropped early ({hm['intro_retention_pct']}% intro) on '{title[:45]}' -> open with a sharper visual pain-point in first 1.5s.")
             if views >= max(50.0, med * 1.4):
                 intel["winning_titles"].append(f"{title} ({int(views)} views)")
+        hour_views: dict[int, list[float]] = {}
+        for v in videos:
+            pub_str = (v.get("snippet") or {}).get("publishedAt") or ""
+            try:
+                hr = dt.datetime.fromisoformat(pub_str.replace("Z", "+00:00")).hour
+                hour_views.setdefault(hr, []).append(float((v.get("statistics") or {}).get("viewCount") or 0))
+            except Exception:
+                pass
+        if len(videos) >= 6 and hour_views:
+            best_hr = max(hour_views.items(), key=lambda kv: sum(kv[1]) / max(1, len(kv[1])))[0]
+            intel["best_hour_utc"] = best_hr
         intel["scanned"] = len(videos)
         if intros:
             intel["avg_intro_pct"] = round(sum(intros) / len(intros), 1)
-        print(f"[ALGO INTEL] Scanned {intel['scanned']} channel videos | avg_intro={intel['avg_intro_pct']}% | winners={len(intel['winning_titles'])}")
+        print(f"[ALGO INTEL] Scanned {intel['scanned']} videos | avg_intro={intel['avg_intro_pct']}% | best_hr={intel['best_hour_utc']} UTC | winners={len(intel['winning_titles'])}")
     except Exception as e:
         print(f"[WARN] YouTube feedback loop skipped: {e}")
     return intel
@@ -410,7 +422,7 @@ def build_youtube_seo_description(summary_line: str, bullets: list[str], slug: s
         f"Try it 100% free (no login): {tool_url}\n\n"
         f"Why creators & developers switch to PursTech:\n"
         f"{b_lines}\n\n"
-        f"Explore 70+ free browser-based tools: {SITE_BASE}\n\n"
+        f"Explore 70+ free browser-based tools: {SITE_BASE}\nComment which free tool you want us to build next!\n\n"
         f"{' '.join(clean_tags[:5])}"
     )
 
@@ -634,6 +646,91 @@ def make_studio_beat_and_sfx(dur_sec: float, beat_times: list[float], click_time
         wf.writeframes(samples.tobytes())
 
 
+
+def pick_music_track(slug: str) -> str | None:
+    """Picks a royalty-free track from ./music/ (*.mp3, *.wav, *.m4a) if present."""
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    music_dir = os.path.join(base_dir, "music")
+    tracks = sorted(
+        glob.glob(os.path.join(music_dir, "*.mp3"))
+        + glob.glob(os.path.join(music_dir, "*.wav"))
+        + glob.glob(os.path.join(music_dir, "*.m4a"))
+    )
+    if not tracks:
+        return None
+    idx = (dt.datetime.now(dt.timezone.utc).timetuple().tm_yday + sum(ord(c) for c in slug)) % len(tracks)
+    return tracks[idx]
+
+
+def make_sfx_only_wav(dur_sec: float, beat_times: list[float], click_times: list[float], out_wav: str, sr: int = 44100):
+    """Synthesizes crisp transition whooshes & UI click pops without synth bed (for layering over real MP3 music)."""
+    n = int(dur_sec * sr)
+    rng = np.random.default_rng(77)
+    sfx = np.zeros(n, dtype=np.float64)
+    for bt in beat_times:
+        i0 = int(max(0.0, bt - 0.12) * sr)
+        w_len = int(0.32 * sr)
+        if 0 <= i0 < n - w_len:
+            wt = np.linspace(0, 0.32, w_len)
+            env = np.sin(math.pi * wt / 0.32) ** 2
+            swoosh = np.convolve(rng.normal(0, 0.055, w_len), np.ones(12) / 12.0, mode="same") * env
+            sub_hit = 0.075 * np.sin(2 * math.pi * (140.0 * np.exp(-wt * 10.0) + 55.0) * wt) * env
+            sfx[i0:i0 + w_len] += swoosh + sub_hit
+    for ct in click_times:
+        i0 = int(ct * sr)
+        c_len = int(0.045 * sr)
+        if 0 <= i0 < n - c_len:
+            ct_arr = np.linspace(0, 0.045, c_len)
+            sfx[i0:i0 + c_len] += 0.11 * np.sin(2 * math.pi * 1150.0 * ct_arr) * np.exp(-ct_arr * 120.0)
+    samples = np.int16(np.clip(sfx, -0.95, 0.95) * 32767)
+    with wave.open(out_wav, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(samples.tobytes())
+
+
+def mix_audio_with_sidechain(tts_mp3: str, dur: float, beat_times: list[float], click_times: list[float], slug: str, tmp: str, out_m4a: str):
+    """Mixes VO + real MP3 music (beat-drop seek + FFmpeg sidechain ducking + alimiter) + SFX, with zero-crash fallback."""
+    track = pick_music_track(slug)
+    if track:
+        try:
+            tr_dur = ffprobe_duration(track)
+            seek_s = 12.0 if tr_dur >= 45.0 else (4.0 if tr_dur >= 25.0 else 0.0)
+            print(f"[AUDIO] Sidechain-ducked music: {os.path.basename(track)} (seek {seek_s:.0f}s into beat)")
+            sfx_wav = os.path.join(tmp, "sfx.wav")
+            make_sfx_only_wav(dur, beat_times, click_times, sfx_wav)
+            fade_out_st = max(0.2, dur - 0.85)
+            fc = (
+                f"[0:a]aresample=44100,aformat=channel_layouts=stereo,dynaudnorm=f=150:g=15:p=0.92,volume=1.15,asplit=2[vo][vo_sc];"
+                f"[1:a]aresample=44100,aformat=channel_layouts=stereo,atrim=0:{dur:.3f},asetpts=PTS-STARTPTS,"
+                f"afade=t=in:st=0:d=0.35,afade=t=out:st={fade_out_st:.3f}:d=0.85,volume=0.22[bgm_raw];"
+                f"[bgm_raw][vo_sc]sidechaincompress=threshold=0.025:ratio=6:attack=18:release=260:makeup=1[bgm_duck];"
+                f"[2:a]aresample=44100,aformat=channel_layouts=stereo,volume=0.38[sfx];"
+                f"[vo][bgm_duck][sfx]amix=inputs=3:duration=longest:normalize=0,alimiter=limit=0.95[a]"
+            )
+            cmd = ["ffmpeg", "-y", "-i", tts_mp3, "-vn", "-stream_loop", "-1"]
+            if seek_s > 0:
+                cmd += ["-ss", f"{seek_s:.1f}"]
+            cmd += ["-i", track, "-i", sfx_wav, "-filter_complex", fc, "-map", "[a]", "-t", f"{dur:.3f}", "-c:a", "aac", "-b:a", "128k", out_m4a]
+            subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return
+        except Exception as e:
+            print(f"[WARN] MP3 music mix failed ({e}); falling back to built-in 120 BPM groove.")
+
+    print("[AUDIO] Using built-in 120 BPM SaaS synth groove + SFX")
+    bed_wav = os.path.join(tmp, "bed.wav")
+    make_studio_beat_and_sfx(dur, beat_times, click_times, bed_wav)
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-i", tts_mp3, "-i", bed_wav,
+            "-filter_complex", "[0:a]aresample=44100,dynaudnorm=f=150:g=15:p=0.92,volume=1.15[v];[1:a]aresample=44100,volume=0.30[b];[v][b]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.95[a]",
+            "-map", "[a]", "-c:a", "aac", "-b:a", "128k", out_m4a,
+        ],
+        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+
+
 def ffprobe_duration(path: str) -> float:
     out = subprocess.check_output(
         ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", path],
@@ -645,13 +742,18 @@ def ffprobe_duration(path: str) -> float:
 def ffprobe_qa(path: str, min_w: int, min_h: int) -> bool:
     try:
         out = subprocess.check_output(
-            ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,duration", "-of", "json", path],
+            ["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,codec_name,width,height,duration", "-of", "json", path],
             text=True,
         )
-        info = json.loads(out)["streams"][0]
-        w, h, dur = int(info["width"]), int(info["height"]), float(info.get("duration") or 0)
+        streams = json.loads(out).get("streams") or []
+        v_st = next((s for s in streams if s.get("codec_type") == "video"), None)
+        a_st = next((s for s in streams if s.get("codec_type") == "audio"), None)
+        if not v_st or not a_st:
+            print(f"ffprobe QA [{os.path.basename(path)}]: MISSING VIDEO OR AUDIO STREAM -> FAIL")
+            return False
+        w, h, dur = int(v_st["width"]), int(v_st["height"]), float(v_st.get("duration") or 0)
         ok = (w >= min_w and h >= min_h and dur >= 4.0 and os.path.getsize(path) > 100_000)
-        print(f"ffprobe QA [{os.path.basename(path)}]: {w}x{h}, {dur:.1f}s -> {'PASS' if ok else 'FAIL'}")
+        print(f"ffprobe QA [{os.path.basename(path)}]: {w}x{h}, {dur:.1f}s, audio={a_st.get('codec_name')} -> {'PASS' if ok else 'FAIL'}")
         return ok
     except Exception as e:
         print(f"ffprobe QA error: {e}")
@@ -1387,7 +1489,7 @@ def main() -> int:
     tool_label = slug.replace("-", " ")
     seo_keywords = fetch_youtube_autocomplete(f"free {tool_label}") + fetch_youtube_autocomplete(tool_label)
     seo_keywords = list(dict.fromkeys(seo_keywords))[:12]
-    print(f"=== PursTech OS Agency Studio v7.2 (YouTube Algorithm & Heatmap Engine): {slug} ===")
+    print(f"=== PursTech OS Agency Studio v7.4 (YouTube Algorithm & Heatmap Engine): {slug} ===")
     print(f"[SEO] Autocomplete keywords ({len(seo_keywords)}): {', '.join(seo_keywords[:5])}")
     script = generate_agency_script(slug, seo_keywords=seo_keywords, algo_intel=algo_intel, breakouts=breakouts)
 
@@ -1407,16 +1509,7 @@ def main() -> int:
         beat_times = [0.05, t_hook_end, t_demo_end, t_bullets_end]
         click_times = [t_hook_end + max(0.8, (t_demo_end - t_hook_end) * 0.30), t_hook_end + max(1.6, (t_demo_end - t_hook_end) * 0.68)]
 
-        make_studio_beat_and_sfx(dur, beat_times, click_times, bed_wav)
-
-        subprocess.run(
-            [
-                "ffmpeg", "-y", "-i", tts_mp3, "-i", bed_wav,
-                "-filter_complex", "[0:a]aresample=44100,dynaudnorm=f=150:g=15:p=0.92,volume=1.15[v];[1:a]aresample=44100,volume=0.30[b];[v][b]amix=inputs=2:duration=longest:normalize=0[a]",
-                "-map", "[a]", "-c:a", "aac", "-b:a", "128k", mix_m4a,
-            ],
-            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        )
+        mix_audio_with_sidechain(tts_mp3, dur, beat_times, click_times, slug, tmp, mix_m4a)
 
         demo_frames, studio_plates = render_studio_assets_in_chromium(
             slug, script, tmp, sizes=[(1080, 1920), (1000, 1500)], num_demo_frames=30
@@ -1443,7 +1536,7 @@ def main() -> int:
         staging_key = f"staging/{slug}_v6_{stamp}_9x16.mp4"
         public_staging_url = stage_supabase_mp4(mp4_916, staging_key) if (needs_meta_staging or not drive_url) else None
 
-        pub_slot = compute_next_peak_publish_at() if args.publish_mode == "scheduled" else None
+        pub_slot = compute_next_peak_publish_at(algo_intel.get("best_hour_utc")) if args.publish_mode == "scheduled" else None
         yt_url = publish_youtube_short(mp4_916, script["title"], script["caption"], yt_tok, tags=script.get("tags"), publish_at=pub_slot) if yt_tok else None
         if yt_url:
             print(f"[OK] YouTube Short ({'Scheduled ' + pub_slot if pub_slot else 'Live Now'}): {yt_url}")
@@ -1458,7 +1551,7 @@ def main() -> int:
         now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
         published_count = sum(1 for u in (yt_url, ig_url, fb_url, pin_url) if u)
         status = "published" if published_count > 0 else "qa_passed"
-        summary = f"Agency Studio v7.2 rendered {slug} ({dur:.1f}s) | QA PASS | Published: {published_count}/4 | Drive: {'YES' if drive_url else 'Staging Preview'} | A/B Alt: {script.get('alt_title', '')[:42]}"
+        summary = f"Agency Studio v7.4 rendered {slug} ({dur:.1f}s) | QA PASS | Published: {published_count}/4 | Drive: {'YES' if drive_url else 'Staging Preview'} | A/B Alt: {script.get('alt_title', '')[:42]}"
         print(summary)
 
         sb_post("ugc_video_queue", {
@@ -1488,12 +1581,12 @@ def main() -> int:
             "department_id": "creative_ugc",
             "sub_department": "Agency Studio v6 (HTML5)",
             "task_type": "ugc_video_render",
-            "title": f"Agency Studio v7.2: {slug} (9:16 & 2:3)",
+            "title": f"Agency Studio v7.4: {slug} (9:16 & 2:3)",
             "status": "approved",
             "updated_at": now_iso,
         })
 
-        print(f"DONE v7.2: {slug} | status={status} | drive={drive_url} | staging={keep_staging}")
+        print(f"DONE v7.4: {slug} | status={status} | drive={drive_url} | staging={keep_staging}")
         return 0
 
 
