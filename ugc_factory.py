@@ -142,15 +142,13 @@ def fetch_live_sitemap_tool_slugs() -> list[str]:
 
 
 def verify_slug_live(slug: str) -> bool:
-    """Verifies tool URL returns HTTP 200 and does NOT render a 404 page."""
+    """Verifies tool URL returns HTTP 200 (never grepping raw Next.js RSC <script> payloads)."""
     try:
-        r = requests.get(f"{SITE_BASE}/tools/{slug}", timeout=15)
-        if r.status_code != 200:
-            return False
-        low = r.text.lower()
-        if "this page could not be found" in low or "<title>404" in low:
-            return False
-        return True
+        r = requests.head(f"{SITE_BASE}/tools/{slug}", allow_redirects=True, timeout=12)
+        if r.status_code == 200:
+            return True
+        r2 = requests.get(f"{SITE_BASE}/tools/{slug}", timeout=15)
+        return r2.status_code == 200 and not bool(re.search(r"<title>\s*404\b", r2.text, re.I))
     except Exception:
         return False
 
@@ -358,7 +356,7 @@ def fetch_100pt_retention_heatmap(video_id: str, yt_token: str) -> dict[str, Any
 
 def run_youtube_feedback_loop(yt_token: str | None) -> dict[str, Any]:
     """Pulls recent PursTech Shorts views & 100-pt retention heatmaps to teach the AI winning hooks."""
-    intel: dict[str, Any] = {"winning_titles": [], "avoid_notes": [], "avg_intro_pct": None, "best_hour_utc": None, "scanned": 0}
+    intel: dict[str, Any] = {"winning_titles": [], "avoid_notes": [], "avg_intro_pct": None, "best_hour_utc": None, "scheduled_dates": [], "scanned": 0}
     if not yt_token:
         return intel
     hdrs = {"Authorization": f"Bearer {yt_token}"}
@@ -372,7 +370,7 @@ def run_youtube_feedback_loop(yt_token: str | None) -> dict[str, Any]:
         vids = [it["contentDetails"]["videoId"] for it in ((pl.json().get("items") or []) if pl.ok else [])]
         if not vids:
             return intel
-        vr = requests.get("https://www.googleapis.com/youtube/v3/videos", params={"part": "snippet,statistics", "id": ",".join(vids)}, headers=hdrs, timeout=15)
+        vr = requests.get("https://www.googleapis.com/youtube/v3/videos", params={"part": "snippet,statistics,status", "id": ",".join(vids)}, headers=hdrs, timeout=15)
         videos = (vr.json().get("items") or []) if vr.ok else []
         if not videos:
             return intel
@@ -390,6 +388,12 @@ def run_youtube_feedback_loop(yt_token: str | None) -> dict[str, Any]:
                     intel["avoid_notes"].append(f"Hook dropped early ({hm['intro_retention_pct']}% intro) on '{title[:45]}' -> open with a sharper visual pain-point in first 1.5s.")
             if views >= max(50.0, med * 1.4):
                 intel["winning_titles"].append(f"{title} ({int(views)} views)")
+        sched_dates = []
+        for v in videos:
+            pa = (v.get("status") or {}).get("publishAt") or ""
+            if len(pa) >= 10:
+                sched_dates.append(pa[:10])
+        intel["scheduled_dates"] = sorted(set(sched_dates))
         hour_views: dict[int, list[float]] = {}
         for v in videos:
             pub_str = (v.get("snippet") or {}).get("publishedAt") or ""
@@ -1372,13 +1376,17 @@ def delete_supabase_staging(object_key: str):
 
 
 
-def compute_next_peak_publish_at(best_hour_utc: int | None = None) -> str:
-    """Computes next optimal Tier-1 US/Global tech peak publish slot (default 17:00 UTC = 12pm EST / 10pm PKT)."""
+def compute_next_peak_publish_at(best_hour_utc: int | None = None, taken_dates: list[str] | None = None) -> str:
+    """Computes next open Tier-1 US/Global tech peak publish slot, skipping any day already scheduled."""
     target_hour = best_hour_utc if (best_hour_utc is not None and 0 <= best_hour_utc <= 23) else 17
     now = dt.datetime.now(dt.timezone.utc)
     slot = now.replace(hour=target_hour, minute=0, second=0, microsecond=0)
-    # Must be at least 30 minutes in the future for YouTube publishAt
     if slot <= now + dt.timedelta(minutes=30):
+        slot += dt.timedelta(days=1)
+    taken = set(taken_dates or [])
+    for _ in range(30):
+        if slot.strftime("%Y-%m-%d") not in taken:
+            break
         slot += dt.timedelta(days=1)
     return slot.strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -1535,7 +1543,7 @@ def main() -> int:
     tool_label = slug.replace("-", " ")
     seo_keywords = fetch_youtube_autocomplete(f"free {tool_label}") + fetch_youtube_autocomplete(tool_label)
     seo_keywords = list(dict.fromkeys(seo_keywords))[:12]
-    print(f"=== PursTech OS Agency Studio v7.5 (YouTube Algorithm & Heatmap Engine): {slug} ===")
+    print(f"=== PursTech OS Agency Studio v7.5.2 (YouTube Algorithm & Heatmap Engine): {slug} ===")
     print(f"[SEO] Autocomplete keywords ({len(seo_keywords)}): {', '.join(seo_keywords[:5])}")
     script = generate_agency_script(slug, seo_keywords=seo_keywords, algo_intel=algo_intel, breakouts=breakouts)
 
@@ -1582,7 +1590,7 @@ def main() -> int:
         staging_key = f"staging/{slug}_v6_{stamp}_9x16.mp4"
         public_staging_url = stage_supabase_mp4(mp4_916, staging_key) if (needs_meta_staging or not drive_url) else None
 
-        pub_slot = compute_next_peak_publish_at(algo_intel.get("best_hour_utc")) if args.publish_mode == "scheduled" else None
+        pub_slot = compute_next_peak_publish_at(algo_intel.get("best_hour_utc"), algo_intel.get("scheduled_dates")) if args.publish_mode == "scheduled" else None
         yt_url = publish_youtube_short(mp4_916, script["title"], script["caption"], yt_tok, tags=script.get("tags"), publish_at=pub_slot) if yt_tok else None
         if yt_url:
             print(f"[OK] YouTube Short ({'Scheduled ' + pub_slot if pub_slot else 'Live Now'}): {yt_url}")
@@ -1597,7 +1605,7 @@ def main() -> int:
         now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
         published_count = sum(1 for u in (yt_url, ig_url, fb_url, pin_url) if u)
         status = "published" if published_count > 0 else "qa_passed"
-        summary = f"Agency Studio v7.5 rendered {slug} ({dur:.1f}s) | QA PASS | Published: {published_count}/4 | Drive: {'YES' if drive_url else 'Staging Preview'} | A/B Alt: {script.get('alt_title', '')[:42]}"
+        summary = f"Agency Studio v7.5.2 rendered {slug} ({dur:.1f}s) | QA PASS | Published: {published_count}/4 | Drive: {'YES' if drive_url else 'Staging Preview'} | A/B Alt: {script.get('alt_title', '')[:42]}"
         print(summary)
 
         sb_post("ugc_video_queue", {
@@ -1627,12 +1635,12 @@ def main() -> int:
             "department_id": "creative_ugc",
             "sub_department": "Agency Studio v6 (HTML5)",
             "task_type": "ugc_video_render",
-            "title": f"Agency Studio v7.5: {slug} (9:16 & 2:3)",
+            "title": f"Agency Studio v7.5.2: {slug} (9:16 & 2:3)",
             "status": "approved",
             "updated_at": now_iso,
         })
 
-        print(f"DONE v7.5: {slug} | status={status} | drive={drive_url} | staging={keep_staging}")
+        print(f"DONE v7.5.2: {slug} | status={status} | drive={drive_url} | staging={keep_staging}")
         return 0
 
 
