@@ -169,18 +169,24 @@ def pick_next_slug(
     used: set[str] = set()
     if SUPABASE_URL and SUPABASE_KEY:
         for q_url in (
-            f"{SUPABASE_URL}/rest/v1/ugc_video_queue?select=tool_slug&order=created_at.desc&limit=80",
-            f"{SUPABASE_URL}/rest/v1/ugc_video_queue?select=tool_slug&limit=80",
+            f"{SUPABASE_URL}/rest/v1/ugc_video_queue?select=tool_slug&order=created_at.desc&limit=100",
+            f"{SUPABASE_URL}/rest/v1/ugc_video_queue?select=tool_slug&limit=100",
         ):
             try:
                 r = requests.get(q_url, headers=sb_headers(), timeout=15)
                 if r.ok:
                     used = {str(row.get("tool_slug", "")).strip().lower() for row in r.json() if row.get("tool_slug")}
+                    print(f"[INFO] Loaded {len(used)} previously filmed tool slugs from Supabase: {sorted(used)[:8]}")
                     break
-            except Exception:
-                continue
+                else:
+                    print(f"[WARN] ugc_video_queue query HTTP {r.status_code}: {r.text[:160]}")
+            except Exception as e:
+                print(f"[WARN] ugc_video_queue query error: {e}")
 
     live_slugs = fetch_live_sitemap_tool_slugs()
+    # Rotate starting offset by day+hour so we spread across all 70 tools cleanly
+    rot = (dt.datetime.now(dt.timezone.utc).timetuple().tm_yday + dt.datetime.now(dt.timezone.utc).hour) % max(1, len(live_slugs))
+    live_slugs = live_slugs[rot:] + live_slugs[:rot]
     unused = [s for s in live_slugs if s not in used]
     pool = unused if unused else live_slugs
 
@@ -543,18 +549,58 @@ def generate_agency_script(slug: str, seo_keywords: list[str] | None = None, alg
 
 
 async def synthesize_tts_with_word_timings(text: str, out_mp3: str) -> list[dict]:
-    """Synthesizes crisp voiceover and captures exact word timestamps."""
-    comm = edge_tts.Communicate(text, voice="en-US-AndrewNeural", rate="+8%", boundary="WordBoundary")
-    words = []
-    with open(out_mp3, "wb") as f:
-        async for chunk in comm.stream():
-            if chunk["type"] == "audio":
-                f.write(chunk["data"])
-            elif chunk["type"] == "WordBoundary":
-                start_s = chunk["offset"] / 10_000_000.0
-                dur_s = chunk["duration"] / 10_000_000.0
-                words.append({"word": chunk["text"], "start": start_s, "end": start_s + dur_s})
-    return words
+    """Resilient TTS: tries 4 studio Edge-TTS voices with backoff, then falls back to Groq TTS."""
+    voices = [
+        ("en-US-AndrewNeural", "+8%"),
+        ("en-US-BrianNeural", "+6%"),
+        ("en-US-ChristopherNeural", "+6%"),
+        ("en-US-GuyNeural", "+6%"),
+    ]
+    last_err = None
+    for attempt, (voice, rate) in enumerate(voices):
+        try:
+            comm = edge_tts.Communicate(text, voice=voice, rate=rate, boundary="WordBoundary")
+            words = []
+            audio_bytes = bytearray()
+            async for chunk in comm.stream():
+                if chunk["type"] == "audio":
+                    audio_bytes.extend(chunk["data"])
+                elif chunk["type"] == "WordBoundary":
+                    start_s = chunk["offset"] / 10_000_000.0
+                    dur_s = chunk["duration"] / 10_000_000.0
+                    words.append({"word": chunk["text"], "start": start_s, "end": start_s + dur_s})
+            if len(audio_bytes) > 4000:
+                with open(out_mp3, "wb") as f:
+                    f.write(audio_bytes)
+                if attempt > 0:
+                    print(f"[TTS] Succeeded on fallback voice: {voice}")
+                return words
+        except Exception as e:
+            last_err = e
+            print(f"[WARN] Edge-TTS voice {voice} failed: {e}")
+            await asyncio.sleep(2.0 * (attempt + 1))
+
+    # Secondary fallback: Groq TTS (free tier, uses existing GROQ_API_KEY)
+    if GROQ_API_KEY:
+        for model, v_name in (("canopylabs/orpheus-v1-english", "troy"), ("playai-tts", "Fritz-PlayAI")):
+            try:
+                r = requests.post(
+                    "https://api.groq.com/openai/v1/audio/speech",
+                    headers={"Authorization": f"Bearer {GROQ_API_KEY}", "Content-Type": "application/json"},
+                    json={"model": model, "voice": v_name, "input": text, "response_format": "wav"},
+                    timeout=45,
+                )
+                if r.ok and len(r.content) > 4000:
+                    tmp_wav = out_mp3 + ".groq.wav"
+                    with open(tmp_wav, "wb") as f:
+                        f.write(r.content)
+                    subprocess.run(["ffmpeg", "-y", "-i", tmp_wav, "-c:a", "libmp3lame", "-b:a", "128k", out_mp3], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    print(f"[TTS] Succeeded on Groq fallback TTS ({model}/{v_name})")
+                    return []
+            except Exception as e:
+                print(f"[WARN] Groq TTS ({model}) failed: {e}")
+
+    raise RuntimeError(f"All TTS providers failed. Last error: {last_err}")
 
 
 def ensure_word_timings(words: list[dict], narration: str, voice_dur: float) -> list[dict]:
@@ -1489,7 +1535,7 @@ def main() -> int:
     tool_label = slug.replace("-", " ")
     seo_keywords = fetch_youtube_autocomplete(f"free {tool_label}") + fetch_youtube_autocomplete(tool_label)
     seo_keywords = list(dict.fromkeys(seo_keywords))[:12]
-    print(f"=== PursTech OS Agency Studio v7.4 (YouTube Algorithm & Heatmap Engine): {slug} ===")
+    print(f"=== PursTech OS Agency Studio v7.5 (YouTube Algorithm & Heatmap Engine): {slug} ===")
     print(f"[SEO] Autocomplete keywords ({len(seo_keywords)}): {', '.join(seo_keywords[:5])}")
     script = generate_agency_script(slug, seo_keywords=seo_keywords, algo_intel=algo_intel, breakouts=breakouts)
 
@@ -1551,7 +1597,7 @@ def main() -> int:
         now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
         published_count = sum(1 for u in (yt_url, ig_url, fb_url, pin_url) if u)
         status = "published" if published_count > 0 else "qa_passed"
-        summary = f"Agency Studio v7.4 rendered {slug} ({dur:.1f}s) | QA PASS | Published: {published_count}/4 | Drive: {'YES' if drive_url else 'Staging Preview'} | A/B Alt: {script.get('alt_title', '')[:42]}"
+        summary = f"Agency Studio v7.5 rendered {slug} ({dur:.1f}s) | QA PASS | Published: {published_count}/4 | Drive: {'YES' if drive_url else 'Staging Preview'} | A/B Alt: {script.get('alt_title', '')[:42]}"
         print(summary)
 
         sb_post("ugc_video_queue", {
@@ -1581,12 +1627,12 @@ def main() -> int:
             "department_id": "creative_ugc",
             "sub_department": "Agency Studio v6 (HTML5)",
             "task_type": "ugc_video_render",
-            "title": f"Agency Studio v7.4: {slug} (9:16 & 2:3)",
+            "title": f"Agency Studio v7.5: {slug} (9:16 & 2:3)",
             "status": "approved",
             "updated_at": now_iso,
         })
 
-        print(f"DONE v7.4: {slug} | status={status} | drive={drive_url} | staging={keep_staging}")
+        print(f"DONE v7.5: {slug} | status={status} | drive={drive_url} | staging={keep_staging}")
         return 0
 
 
