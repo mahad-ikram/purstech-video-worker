@@ -6,12 +6,13 @@ auto-render any tool that HAS a recipe here. Adding a new tool to the
 daily rotation means adding a recipe file, then one line below.
 """
 
-from recipes import compound_interest, diff_checker, markdown_editor
+from recipes import compound_interest, diff_checker, markdown_editor, purstech_launch
 
 RECIPES = {
     "diff-checker": diff_checker,
     "compound-interest-calculator": compound_interest,
     "markdown-editor": markdown_editor,
+    "purstech-launch": purstech_launch,
 }
 
 

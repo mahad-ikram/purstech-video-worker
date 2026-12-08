@@ -42,6 +42,10 @@ RATIOS = {
     "1x1":  dict(w=1080, h=1080, fps=24, scale=0.82, prefix="PursTech_LI"),
 }
 
+EXTRA_RATIOS = {
+    "16x9": dict(w=1920, h=1080, fps=30, scale=0.68, prefix="PursTech_Wide"),
+}
+
 CHROMIUM_ARGS = [
     "--disable-background-timer-throttling",
     "--disable-renderer-backgrounding",
@@ -153,7 +157,7 @@ def _place(track, sig, at):
     track[i:j] += sig[: j - i]
 
 
-def build_audio(dur, out_path, cues=None):
+def build_audio(dur, out_path, cues=None, standard_cues=True):
     """
     Build the standard PursTech bed:
       ambient pad + shimmer, transition whoosh @3.0s, riser @11.0s, CTA bell @12.0s
@@ -182,14 +186,15 @@ def build_audio(dur, out_path, cues=None):
         L += tone(f0, dur, v)[:N] * lfo
         R += tone(f0 * 1.004, dur, v)[:N] * lfo
 
-    # standard structure
-    _place(L, whoosh(), 3.0)
-    _place(R, whoosh(), 3.0)
-    rs = riser(0.85, 0.10)
-    _place(L, rs, 11.0)
-    _place(R, rs, 11.0)
-    _place(L, pluck(1046.5, 0.6, 0.12), 12.0)
-    _place(R, pluck(1318.5, 0.7, 0.11), 12.18)
+    # standard 14.6s structure (recipes with custom timelines can set STANDARD_AUDIO = False)
+    if standard_cues:
+        _place(L, whoosh(), 3.0)
+        _place(R, whoosh(), 3.0)
+        rs = riser(0.85, 0.10)
+        _place(L, rs, 11.0)
+        _place(R, rs, 11.0)
+        _place(L, pluck(1046.5, 0.6, 0.12), 12.0)
+        _place(R, pluck(1318.5, 0.7, 0.11), 12.18)
 
     # recipe cues
     for c in cues:
@@ -211,6 +216,11 @@ def build_audio(dur, out_path, cues=None):
         elif kind == "whoosh":
             _place(L, whoosh(), c[1])
             _place(R, whoosh(), c[1])
+        elif kind == "riser":
+            _, st, d, vol = c
+            rs_c = riser(d, vol)
+            _place(L, rs_c, st)
+            _place(R, rs_c, st)
 
     peak = max(np.max(np.abs(L)), np.max(np.abs(R)), 1e-6)
     g = 0.72 / peak
@@ -285,10 +295,11 @@ def render_all(recipe, outdir, work="_work", only=None, dur=None):
     dur = dur or getattr(recipe, "DUR", 14.6)
 
     wav = os.path.join(work, f"bed_{recipe.SLUG}.wav")
-    build_audio(dur, wav, getattr(recipe, "AUDIO", []))
+    build_audio(dur, wav, getattr(recipe, "AUDIO", []), standard_cues=getattr(recipe, "STANDARD_AUDIO", True))
 
     results = {}
-    for key, cfg in RATIOS.items():
+    ratio_pool = {**RATIOS, **EXTRA_RATIOS} if only else RATIOS
+    for key, cfg in ratio_pool.items():
         if only and key not in only:
             continue
         silent = os.path.join(work, f"{recipe.TAG}_{key}_silent.mp4")

@@ -59,12 +59,12 @@ def copy_pack(recipe):
     """
     name = recipe.NAME
     slug = recipe.SLUG
-    url = f"{SITE}/{slug}"
+    url = getattr(recipe, "URL", f"{SITE}/{slug}")
     tagline = getattr(recipe, "TAGLINE", f"{name} — free, in your browser, no sign-up.")
     return {
         "youtube": {
             "title": f"{name} — Free Online Tool (No Sign-Up) #Shorts",
-            "description": f"{tagline}\n\nTry it free: {url}\n\n50+ free browser tools at purstech.com — no login, nothing uploaded to a server.\n\n#Shorts #freetools #productivity",
+            "description": f"{tagline}\n\nTry it free: {url}\n\n74+ free browser tools at purstech.com — no login, nothing uploaded to a server.\n\n#Shorts #freetools #productivity",
             "tags": [name.lower(), slug, "free tools", "online tools", "no sign up", "purstech"],
         },
         "instagram": {
@@ -78,14 +78,14 @@ def copy_pack(recipe):
             "note": "Layer a trending in-app sound over the clip before posting.",
         },
         "linkedin": {
-            "post": f"{tagline}\n\nOne of 50+ free browser-based tools I build at PursTech. No account, no upload — it runs locally in your browser.\n\n(Link in the first comment.)",
+            "post": f"{tagline}\n\nOne of 74+ free browser-based tools we built at PursTech. No account, no upload — it runs locally in your browser.\n\n(Link in the first comment.)",
             "first_comment": url,
             "alt_text": f"Short animated demo of the PursTech {name} tool.",
             "note": "Post on a weekday. Keep the link in the first comment, not the post body.",
         },
         "pinterest": {
             "title": f"{name} — Free Online Tool",
-            "description": f"{tagline} Free, no sign-up, works in your browser. One of 50+ free tools at PursTech.",
+            "description": f"{tagline} Free, no sign-up, works in your browser. One of 74+ free tools at PursTech.",
             "destination_url": url,
             "alt_text": f"Animated demo of the free {name} tool from PursTech.",
         },
@@ -103,7 +103,11 @@ def publish(recipe, videos):
     for ratio, local in videos.items():
         dest = f"{recipe.SLUG}/{stamp}/{os.path.basename(local)}"
         print(f"  uploading {ratio} -> {dest}", flush=True)
-        row[f"video_{ratio}_url"] = upload_file(local, dest)
+        pub_url = upload_file(local, dest)
+        if ratio in ("9x16", "2x3", "1x1"):
+            row[f"video_{ratio}_url"] = pub_url
+        else:
+            row["copy_pack"][f"video_{ratio}_url"] = pub_url
 
     r = requests.post(
         f"{URL}/rest/v1/runs",
