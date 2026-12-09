@@ -1,0 +1,98 @@
+name: PursTech Cinema Engine v2 (Lab Preview)
+
+on:
+  workflow_dispatch:
+    inputs:
+      slug:
+        description: "Tool slug or preset (purstech-suite, image-to-excel, background-remover, time-zone-converter, or any tool slug)"
+        required: true
+        default: "image-to-excel"
+      ratios:
+        description: "Output cuts (comma-separated: 9x16,1x1,16x9)"
+        required: true
+        default: "9x16"
+      custom_claim:
+        description: "Optional 2-word hero claim override (e.g. Zero uploads)"
+        required: false
+        default: ""
+      custom_outro:
+        description: "Optional outro positioning line"
+        required: false
+        default: ""
+      archive_to_drive:
+        description: "Archive rendered MP4s to 5 TB Google Drive (0 MB Supabase)"
+        required: false
+        default: true
+        type: boolean
+
+concurrency:
+  group: purstech-cinema-v2-lab
+  cancel-in-progress: false
+
+jobs:
+  render-cinema-v2:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install FFmpeg & Inter Typography
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+          sudo apt-get install -y -qq fonts-inter || true
+          mkdir -p "$HOME/.local/share/fonts"
+          curl -sSL -o "$HOME/.local/share/fonts/Inter-Regular.ttf" \
+            "https://github.com/google/fonts/raw/main/ofl/inter/Inter%5Bopsz%2Cwght%5D.ttf" || true
+          fc-cache -f
+
+      - name: Install Python Deps & Playwright Chromium
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          python -m playwright install chromium
+          python -m playwright install-deps chromium
+
+      - name: Render Cinema Engine v2 (8-Scene Obsidian Motion)
+        env:
+          INPUT_SLUG: ${{ github.event.inputs.slug }}
+          INPUT_RATIOS: ${{ github.event.inputs.ratios }}
+          INPUT_CLAIM: ${{ github.event.inputs.custom_claim }}
+          INPUT_OUTRO: ${{ github.event.inputs.custom_outro }}
+          INPUT_DRIVE: ${{ github.event.inputs.archive_to_drive }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_OPS_REFRESH_TOKEN: ${{ secrets.GOOGLE_OPS_REFRESH_TOKEN }}
+          GOOGLE_MEDIA_REFRESH_TOKEN: ${{ secrets.GOOGLE_MEDIA_REFRESH_TOKEN }}
+          GDRIVE_OUTPUT_FOLDER_ID: ${{ secrets.GDRIVE_OUTPUT_FOLDER_ID }}
+        run: |
+          SAFE_SLUG="$(printf '%s' "$INPUT_SLUG" | tr '[:upper:]' '[:lower:]' | sed -E 's|^/?tools/||; s/[^a-z0-9-]+/-/g; s/^-+|-+$//g')"
+          echo "SAFE_SLUG=${SAFE_SLUG:-purstech-suite}" >> "$GITHUB_ENV"
+
+          ARGS=(--slug "$INPUT_SLUG" --ratios "$INPUT_RATIOS")
+          if [ -n "$INPUT_CLAIM" ]; then
+            ARGS+=(--claim "$INPUT_CLAIM")
+          fi
+          if [ -n "$INPUT_OUTRO" ]; then
+            ARGS+=(--outro "$INPUT_OUTRO")
+          fi
+          if [ "$INPUT_DRIVE" = "true" ]; then
+            ARGS+=(--drive)
+          fi
+          python3 -m cinema_v2.cli "${ARGS[@]}"
+
+      - name: Upload Cinema v2 MP4 & Contact Sheet Artifacts (30 Days)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: purstech-cinema-v2-${{ env.SAFE_SLUG }}-${{ github.run_number }}
+          path: out_cinema_v2/*
+          if-no-files-found: warn
+          retention-days: 30
