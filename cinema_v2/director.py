@@ -17,6 +17,21 @@ VALID_LIGHTING = ("violet_top_cyan_bot", "cyan_top_violet_bot", "center_indigo_h
 VALID_TEXTURES = ("micro_dots", "fine_grid", "pure_obsidian")
 VALID_AUDIO_MOODS = ("dm9_obsidian", "am9_midnight", "fm9_kinetic")
 VALID_ORB_STYLES = ("liquid_sphere", "orbital_rings", "prism_pulse")
+VALID_VOICES = (
+    "en-US-AndrewNeural",
+    "en-US-AvaNeural",
+    "en-US-BrianNeural",
+    "en-US-EmmaNeural",
+    "none",
+)
+
+def _smart_trim(text: str, max_len: int) -> str:
+    s = " ".join(str(text or "").split()).strip()
+    if len(s) <= max_len:
+        return s
+    cut = s[:max_len].rsplit(" ", 1)[0].strip(" ·-,;:")
+    return cut if len(cut) >= max(4, max_len // 2) else s[:max_len].strip()
+
 
 
 @dataclass(frozen=True)
@@ -49,6 +64,8 @@ class CinemaBlueprint:
     texture_id: str = "micro_dots"
     audio_mood: str = "dm9_obsidian"
     orb_style: str = "liquid_sphere"
+    voice_id: str = "en-US-AndrewNeural"
+    voiceover_script: str = ""
     dur: float = 24.0
     extra: dict[str, Any] = field(default_factory=dict)
 
@@ -306,7 +323,7 @@ def from_storyboard_dict(data: dict[str, Any], fallback_slug: str = "purstech-su
     if isinstance(raw_rows, list):
         for r in raw_rows[:3]:
             if isinstance(r, (list, tuple)) and len(r) >= 3:
-                rows.append((str(r[0])[:28], str(r[1])[:16], str(r[2])[:16]))
+                rows.append((_smart_trim(r[0], 28), _smart_trim(r[1], 24), _smart_trim(r[2], 20)))
     if len(rows) < 3:
         rows = base.demo_rows
 
@@ -321,7 +338,7 @@ def from_storyboard_dict(data: dict[str, Any], fallback_slug: str = "purstech-su
 
     tool_name = str(sb.get("tool_name") or data.get("tool_name") or base.tool_name).strip()[:40]
     tiles = list(base.grid_tiles)
-    tiles[4] = (tiles[4][0], tool_name[:16])
+    tiles[4] = (tiles[4][0], _smart_trim(tool_name, 24))
 
     return CinemaBlueprint(
         slug=slug,
@@ -343,15 +360,17 @@ def from_storyboard_dict(data: dict[str, Any], fallback_slug: str = "purstech-su
         demo_rows=rows,
         spotlight_title=str(sb.get("spotlight_title") or base.spotlight_title).strip()[:36],
         spotlight_sub=str(sb.get("spotlight_sub") or base.spotlight_sub).strip()[:64],
-        bridge_left=str(sb.get("bridge_left") or base.bridge_left).strip()[:16],
-        bridge_right=str(sb.get("bridge_right") or base.bridge_right).strip()[:16],
+        bridge_left=_smart_trim(sb.get("bridge_left") or base.bridge_left, 22),
+        bridge_right=_smart_trim(sb.get("bridge_right") or base.bridge_right, 22),
         code_horizon_lines=code_lines,
-        outro_positioning=str(sb.get("outro_positioning") or base.outro_positioning).strip()[:42],
+        outro_positioning=_smart_trim(sb.get("outro_positioning") or base.outro_positioning, 56),
         arc_id=_pick_valid(str(data.get("arc_id") or sb.get("arc_id") or ""), VALID_ARCS, base.arc_id),
         lighting_id=_pick_valid(str(data.get("lighting_id") or sb.get("lighting_id") or ""), VALID_LIGHTING, base.lighting_id),
         texture_id=_pick_valid(str(data.get("texture_id") or sb.get("texture_id") or ""), VALID_TEXTURES, base.texture_id),
         audio_mood=_pick_valid(str(data.get("audio_mood") or sb.get("audio_mood") or ""), VALID_AUDIO_MOODS, base.audio_mood),
         orb_style=_pick_valid(str(data.get("orb_style") or sb.get("orb_style") or ""), VALID_ORB_STYLES, base.orb_style),
+        voice_id=_pick_valid(str(sb.get("voice_id") or data.get("voice_id") or ""), VALID_VOICES, base.voice_id),
+        voiceover_script=str(sb.get("voiceover_script") or data.get("voiceover_script") or "").strip()[:600],
     )
 
 
@@ -385,6 +404,11 @@ def get_blueprint(
                 "texture_id": _pick_valid(texture_id, VALID_TEXTURES, bp.texture_id),
                 "audio_mood": _pick_valid(audio_mood, VALID_AUDIO_MOODS, bp.audio_mood),
                 "orb_style": _pick_valid(orb_style, VALID_ORB_STYLES, bp.orb_style),
+                "voiceover_script": bp.voiceover_script or (
+                    f"Still uploading private files to slow online tools? Meet {custom_name or bp.tool_name} on PursTech. "
+                    f"It runs 100% locally inside your browser with zero uploads and zero paywalls. "
+                    f"Try it free right now at purstech.com!"
+                ),
             }
         )
 
@@ -447,4 +471,10 @@ def get_blueprint(
         texture_id=_pick_valid(texture_id, VALID_TEXTURES, VALID_TEXTURES[(h // 7) % len(VALID_TEXTURES)]),
         audio_mood=_pick_valid(audio_mood, VALID_AUDIO_MOODS, VALID_AUDIO_MOODS[(h // 5) % len(VALID_AUDIO_MOODS)]),
         orb_style=_pick_valid(orb_style, VALID_ORB_STYLES, VALID_ORB_STYLES[(h // 11) % len(VALID_ORB_STYLES)]),
+        voice_id=VALID_VOICES[h % 4],
+        voiceover_script=(
+            f"Tired of logins and paywalls just to run a simple tool? Meet {pretty} on PursTech. "
+            f"It runs 100% locally in your browser with zero server uploads and zero signups. "
+            f"Try it free right now at purstech.com!"
+        ),
     )

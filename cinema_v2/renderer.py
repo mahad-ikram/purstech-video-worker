@@ -11,6 +11,7 @@ Authentic PursTech Brand Edition with 432 Anti-Repetition Variants:
 
 from __future__ import annotations
 
+import hashlib
 import html
 import json
 import os
@@ -932,9 +933,18 @@ def render_cinema_cut(
                 page.screenshot(path=os.path.join(frames_dir, f"f{k:04d}.png"))
             browser.close()
 
-        wav_path = os.path.join(work_dir, f"{bp.slug}_{bp.arc_id}_{bp.audio_mood}_{dur:.2f}s.wav")
+        vo_hash = hashlib.sha1(bp.voiceover_script.encode("utf-8")).hexdigest()[:8] if bp.voiceover_script else "0"
+        vo_tag = f"{bp.voice_id}_{vo_hash}" if (bp.voiceover_script and bp.voice_id != "none") else "music"
+        wav_path = os.path.join(work_dir, f"{bp.slug}_{bp.arc_id}_{bp.audio_mood}_{vo_tag}_{dur:.2f}s.wav")
         if not os.path.exists(wav_path):
-            synthesize_cinema_audio(dur, wav_path, audio_mood=bp.audio_mood, scene_windows=schedule)
+            synthesize_cinema_audio(
+                dur,
+                wav_path,
+                audio_mood=bp.audio_mood,
+                scene_windows=schedule,
+                voiceover_script=bp.voiceover_script,
+                voice_id=bp.voice_id,
+            )
 
         _run_ffmpeg(
             [

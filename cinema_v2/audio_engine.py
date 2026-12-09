@@ -8,6 +8,12 @@ broadcast-calibrated -14 dBFS RMS mastering with -1.0 dBTP peak ceiling.
 
 from __future__ import annotations
 
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
 import wave
 import numpy as np
 
@@ -146,11 +152,148 @@ def _place(buf: np.ndarray, sig: np.ndarray, at_sec: float) -> None:
     buf[pos:end] += sig[: end - pos]
 
 
+
+def _synthesize_voiceover_mono(
+    script: str,
+    voice_id: str,
+    max_dur: float,
+) -> np.ndarray | None:
+    """
+    Synthesizes an energetic neural voiceover via edge-tts ($0.00/mo) and decodes to 48kHz mono float64.
+    Automatically applies a gentle tempo fit if narration exceeds max_dur, and falls back to None gracefully.
+    """
+    clean = " ".join(str(script or "").split()).strip()
+    if not clean or not voice_id or voice_id == "none":
+        return None
+    if not shutil.which("ffmpeg"):
+        return None
+
+    with tempfile.TemporaryDirectory(prefix="cv2_vo_") as td:
+        mp3_path = os.path.join(td, "vo.mp3")
+        raw_wav = os.path.join(td, "vo_raw.wav")
+        fit_wav = os.path.join(td, "vo_fit.wav")
+
+        cmd = [
+            sys.executable, "-m", "edge_tts",
+            "--voice", voice_id,
+            "--rate", "+6%",
+            "--text", clean,
+            "--write-media", mp3_path,
+        ]
+        ok_tts = False
+        last_err = ""
+        for attempt in range(2):
+            try:
+                res = subprocess.run(cmd, capture_output=True, text=True, timeout=45)
+                if res.returncode == 0 and os.path.exists(mp3_path) and os.path.getsize(mp3_path) >= 512:
+                    ok_tts = True
+                    break
+                last_err = res.stderr.strip()[:120]
+            except Exception as exc:
+                last_err = str(exc)[:120]
+            if attempt == 0:
+                time.sleep(1.5)
+        if not ok_tts:
+            print(f"[WARN] edge-tts failed after 2 attempts ({last_err}); falling back to music-only.", flush=True)
+            return None
+
+        dec = subprocess.run(
+            [
+                "ffmpeg", "-y", "-i", mp3_path,
+                "-af", "highpass=f=85,equalizer=f=3200:t=q:w=1.2:g=2.0,acompressor=threshold=-18dB:ratio=3:attack=8:release=120",
+                "-ac", "1", "-ar", str(SR), "-sample_fmt", "s16", raw_wav,
+            ],
+            capture_output=True, text=True, timeout=30,
+        )
+        if dec.returncode != 0 or not os.path.exists(raw_wav):
+            return None
+
+        with wave.open(raw_wav, "rb") as wf:
+            vo_dur = wf.getnframes() / float(SR)
+
+        use_wav = raw_wav
+        if vo_dur > max_dur and max_dur > 4.0:
+            tempo = min(1.32, max(1.0, vo_dur / max_dur))
+            fit = subprocess.run(
+                [
+                    "ffmpeg", "-y", "-i", raw_wav,
+                    "-af", f"atempo={tempo:.4f}",
+                    "-ac", "1", "-ar", str(SR), "-sample_fmt", "s16", fit_wav,
+                ],
+                capture_output=True, text=True, timeout=30,
+            )
+            if fit.returncode == 0 and os.path.exists(fit_wav):
+                use_wav = fit_wav
+
+        with wave.open(use_wav, "rb") as wf:
+            raw = wf.readframes(wf.getnframes())
+        arr = np.frombuffer(raw, dtype=np.int16).astype(np.float64) / 32768.0
+        if arr.size < SR // 4:
+            return None
+        active_mask = np.abs(arr) > 0.015
+        v_rms = float(np.sqrt(np.mean(arr[active_mask] ** 2))) if np.any(active_mask) else float(np.sqrt(np.mean(arr ** 2)))
+        if v_rms > 1e-6:
+            arr = arr * ((10.0 ** (-14.0 / 20.0)) / v_rms)
+        fi = min(int(0.015 * SR), arr.size // 4)
+        fo = min(int(0.060 * SR), arr.size // 4)
+        if fi > 1:
+            arr[:fi] *= np.linspace(0.0, 1.0, fi)
+        if fo > 1:
+            arr[-fo:] *= np.linspace(1.0, 0.0, fo)
+        return np.clip(arr, -0.92, 0.92)
+
+
+def _apply_sidechain_voiceover(
+    stereo: np.ndarray,
+    vo_mono: np.ndarray,
+    start_sec: float = 0.25,
+) -> np.ndarray:
+    """Smoothly ducks music bed by ~10 dB whenever narrator speaks, then swells back cleanly."""
+    n = stereo.shape[0]
+    vo_full = np.zeros(n, dtype=np.float64)
+    start_i = max(0, int(start_sec * SR))
+    avail = max(0, n - start_i)
+    length = min(avail, vo_mono.shape[0])
+    if length <= 0:
+        return stereo
+    seg = vo_mono[:length].copy()
+    if length < vo_mono.shape[0]:
+        tf = min(int(0.080 * SR), length // 4)
+        if tf > 1:
+            seg[-tf:] *= np.linspace(1.0, 0.0, tf)
+    vo_full[start_i:start_i + length] = seg
+
+    blk = int(0.020 * SR)
+    n_blk = (n + blk - 1) // blk
+    padded = np.pad(vo_full, (0, n_blk * blk - n))
+    blk_rms = np.sqrt(np.mean(padded.reshape(n_blk, blk) ** 2, axis=1))
+    speech_prob = np.clip((blk_rms - 0.012) / 0.045, 0.0, 1.0)
+
+    env = np.zeros(n_blk, dtype=np.float64)
+    cur = 0.0
+    for i in range(n_blk):
+        target = float(speech_prob[i])
+        coeff = 0.65 if target > cur else 0.12
+        cur += (target - cur) * coeff
+        env[i] = cur
+
+    gain_blk = 1.0 - 0.70 * env
+    gain = np.repeat(gain_blk, blk)[:n]
+
+    ducked = stereo * gain[:, None]
+    mixed = np.empty_like(stereo)
+    mixed[:, 0] = ducked[:, 0] + vo_full * 0.98
+    mixed[:, 1] = ducked[:, 1] + vo_full * 0.98
+    return mixed
+
+
 def synthesize_cinema_audio(
     dur: float,
     out_wav_path: str,
     audio_mood: str = "dm9_obsidian",
     scene_windows: dict[str, tuple[float, float]] | None = None,
+    voiceover_script: str = "",
+    voice_id: str = "none",
 ) -> str:
     """Builds the studio-mastered 48kHz stereo WAV locked to the active arc's scene windows."""
     pal = MOOD_PALETTES.get(audio_mood, MOOD_PALETTES["dm9_obsidian"])
@@ -243,11 +386,18 @@ def synthesize_cinema_audio(
         _place(left, _glass_chime(c1, 1.4, 0.16), st + 0.15)
         _place(right, _glass_chime(c4, 1.4, 0.14), st + 0.23)
 
-    # RMS-calibrated mastering (~ -14.0 dBFS RMS, true -1.0 dBTP soft-clip ceiling)
+    # RMS-calibrated mastering (~ -14.0 dBFS music bed, sidechain-ducked if voiceover active)
     stereo = np.stack([left, right], axis=1)
     cur_rms = float(np.sqrt(np.mean(stereo ** 2))) + 1e-9
     target_rms = 10.0 ** (-14.0 / 20.0)
     stereo = stereo * (target_rms / cur_rms)
+
+    if voiceover_script and voice_id and voice_id != "none":
+        vo_mono = _synthesize_voiceover_mono(voiceover_script, voice_id, max_dur=max(6.0, dur - 1.6))
+        if vo_mono is not None:
+            # Keep music bed at -15.5 dBFS (-1.5 dB below voice) so outro never jumps louder than narrator
+            bed_scale = 10.0 ** (-1.5 / 20.0)
+            stereo = _apply_sidechain_voiceover(stereo * bed_scale, vo_mono, start_sec=0.25)
     stereo = 0.891 * np.tanh(stereo / 0.891)
     pcm = (np.clip(stereo, -1.0, 1.0) * 32767).astype("<i2")
 

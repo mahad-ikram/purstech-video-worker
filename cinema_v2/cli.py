@@ -29,6 +29,7 @@ from cinema_v2.director import (
     VALID_LIGHTING,
     VALID_ORB_STYLES,
     VALID_TEXTURES,
+    VALID_VOICES,
     from_storyboard_dict,
     get_blueprint,
 )
@@ -78,6 +79,8 @@ def _apply_cli_overrides(bp: CinemaBlueprint, args: argparse.Namespace) -> Cinem
         updates["audio_mood"] = args.audio_mood.strip()
     if args.orb_style.strip() in VALID_ORB_STYLES:
         updates["orb_style"] = args.orb_style.strip()
+    if args.voice.strip() in VALID_VOICES:
+        updates["voice_id"] = args.voice.strip()
     return replace(bp, **updates) if updates else bp
 
 
@@ -183,6 +186,7 @@ def main() -> int:
     ap.add_argument("--texture", default="", help="Backdrop texture override")
     ap.add_argument("--audio-mood", default="", help="Audio musical key override")
     ap.add_argument("--orb-style", default="", help="Orb style override")
+    ap.add_argument("--voice", default="", help="Neural voiceover ID override (or none)")
     ap.add_argument("--dur", type=float, default=None, help="Optional duration override (>= 1.0s)")
     ap.add_argument("--drive", action="store_true", help="Archive rendered MP4s to 5 TB Google Drive (0 MB Supabase)")
     ap.add_argument("--list", action="store_true", help="List built-in curated presets")
