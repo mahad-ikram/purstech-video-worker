@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-PursTech Cinema Engine v2 — Deterministic 8-Scene Obsidian Motion Renderer
-Authentic PursTech Brand Edition:
-  - Official PursTech palette: Obsidian Indigo (#080718), Royal Violet (#7C3AED / #7991F6),
-    and Electric Cyan (#23CFEE / #38BEF5) volumetric lighting & brand gradients.
-  - Authentic PursTech medallion logo lockup (white 'Purs' + cyan-to-violet gradient 'Tech'
-    + signature glowing gradient underline bar) in Scene 3 & Scene 8.
-  - Liquid-glass volumetric 3D brand orb (soft blurred conic core + glass specular dome).
+PursTech Cinema Engine v2 — Deterministic Multi-Arc Obsidian Motion Renderer
+Authentic PursTech Brand Edition with 432 Anti-Repetition Variants:
+  - 4 Narrative Arcs (show_first, hook_proof, speed_run, problem_bridge)
+  - 4 PursTech Lighting Presets (all strictly inside #070614 / #7C3AED / #7991F6 / #23CFEE)
+  - 3 Backdrop Textures (micro_dots, fine_grid, pure_obsidian)
+  - 3 Orb Styles (liquid_sphere, orbital_rings, prism_pulse)
+  - Optional cold-feed hook eyebrow & 3-tone syntax-highlighted 3D code plane
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ from __future__ import annotations
 import html
 import json
 import os
+import re
 import shutil
 import subprocess
 from typing import Any
@@ -33,6 +34,46 @@ CHROMIUM_ARGS = [
     "--disable-backgrounding-occluded-windows",
 ]
 
+# 4 Distinct 24.0s Narrative Arcs — guarantees no two consecutive videos share the same scene order!
+ARC_SCHEDULES: dict[str, dict[str, tuple[float, float]]] = {
+    "show_first": {
+        "s1": (0.00, 3.25), "s2": (3.15, 6.25), "s3": (6.15, 8.85), "s4": (8.75, 11.45),
+        "s5": (11.35, 14.85), "s6": (14.75, 18.85), "s7": (18.75, 21.45), "s8": (21.35, 24.50),
+    },
+    "hook_proof": {
+        "s5": (0.00, 3.50), "s6": (3.40, 7.50), "s2": (7.40, 10.50), "s4": (10.40, 13.10),
+        "s1": (13.00, 16.25), "s7": (16.15, 18.85), "s3": (18.75, 21.45), "s8": (21.35, 24.50),
+    },
+    "speed_run": {
+        "s4": (0.00, 2.75), "s1": (2.65, 5.90), "s2": (5.80, 8.90), "s7": (8.80, 11.50),
+        "s6": (11.40, 15.50), "s5": (15.40, 18.90), "s3": (18.80, 21.45), "s8": (21.35, 24.50),
+    },
+    "problem_bridge": {
+        "s7": (0.00, 2.80), "s2": (2.70, 5.80), "s6": (5.70, 9.80), "s5": (9.70, 13.20),
+        "s4": (13.10, 15.80), "s1": (15.70, 18.95), "s3": (18.85, 21.45), "s8": (21.35, 24.50),
+    },
+}
+
+LIGHTING_CSS: dict[str, str] = {
+    "violet_top_cyan_bot": (
+        "radial-gradient(ellipse 68% 44% at 24% 8%, rgba(124, 58, 237, 0.28) 0%, rgba(79, 70, 229, 0.10) 42%, rgba(7, 6, 20, 0) 74%),"
+        "radial-gradient(ellipse 64% 44% at 80% 92%, rgba(35, 207, 238, 0.22) 0%, rgba(6, 182, 212, 0.08) 44%, rgba(7, 6, 20, 0) 72%)"
+    ),
+    "cyan_top_violet_bot": (
+        "radial-gradient(ellipse 66% 42% at 76% 10%, rgba(35, 207, 238, 0.26) 0%, rgba(56, 190, 245, 0.09) 42%, rgba(7, 6, 20, 0) 74%),"
+        "radial-gradient(ellipse 68% 46% at 22% 92%, rgba(124, 58, 237, 0.26) 0%, rgba(79, 70, 229, 0.10) 44%, rgba(7, 6, 20, 0) 74%)"
+    ),
+    "center_indigo_halo": (
+        "radial-gradient(ellipse 72% 40% at 50% -4%, rgba(79, 70, 229, 0.32) 0%, rgba(124, 58, 237, 0.12) 42%, rgba(7, 6, 20, 0) 74%),"
+        "radial-gradient(ellipse 60% 34% at 50% 104%, rgba(35, 207, 238, 0.24) 0%, rgba(7, 6, 20, 0) 70%)"
+    ),
+    "aurora_diagonal": (
+        "radial-gradient(ellipse 70% 42% at 18% 22%, rgba(124, 58, 237, 0.26) 0%, transparent 72%),"
+        "radial-gradient(ellipse 62% 38% at 54% 52%, rgba(56, 190, 245, 0.11) 0%, transparent 68%),"
+        "radial-gradient(ellipse 66% 42% at 86% 84%, rgba(35, 207, 238, 0.24) 0%, transparent 72%)"
+    ),
+}
+
 ICONS: dict[str, str] = {
     "table": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="9" y1="4" x2="9" y2="20"/><line x1="15" y1="4" x2="15" y2="20"/></svg>',
     "img":   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 15l-5-5L5 20"/></svg>',
@@ -51,6 +92,18 @@ def _e(s: str) -> str:
     return html.escape(str(s or ""))
 
 
+def _highlight_code_line(raw: str) -> str:
+    """Safe 3-tone syntax highlight (violet keywords, cyan strings, crisp white code)."""
+    esc = _e(raw)
+    esc = re.sub(r"(&#x27;[^&]*&#x27;)", r'<span class="ck-str">\1</span>', esc)
+    esc = re.sub(
+        r"\b(const|await|import|from|return|async|true|false|assert)\b",
+        r'<span class="ck-kw">\1</span>',
+        esc,
+    )
+    return f'<div class="ch-line">{esc}</div>'
+
+
 def _run_ffmpeg(cmd: list[str], label: str) -> None:
     res = subprocess.run(cmd, capture_output=True, text=True)
     if res.returncode != 0:
@@ -59,9 +112,11 @@ def _run_ffmpeg(cmd: list[str], label: str) -> None:
 
 
 def build_cinema_html(bp: CinemaBlueprint, w: int, h: int) -> str:
-    """Builds the self-contained PursTech-branded obsidian HTML5 motion canvas."""
+    """Builds the self-contained PursTech-branded multi-arc obsidian HTML5 motion canvas."""
     u = min(w, h) / 1080.0
     is_wide = w > h
+    schedule = ARC_SCHEDULES.get(bp.arc_id, ARC_SCHEDULES["show_first"])
+    first_scene = min(schedule.items(), key=lambda kv: kv[1][0])[0]
 
     tiles_html = []
     for idx, (ico_key, label) in enumerate(bp.grid_tiles[:9]):
@@ -78,7 +133,7 @@ def build_cinema_html(bp: CinemaBlueprint, w: int, h: int) -> str:
             f'<span class="d-c2">{_e(c2)}</span><span class="d-c3">{_e(c3)}</span></div>'
         )
 
-    code_lines_html = "".join(f'<div class="ch-line">{_e(ln)}</div>' for ln in bp.code_horizon_lines[:3])
+    code_lines_html = "".join(_highlight_code_line(ln) for ln in bp.code_horizon_lines[:3])
     claim_js_data = [{"p": c[0], "a": c[1]} for c in bp.contour_claims[:3]]
 
     meta_json = (
@@ -88,6 +143,9 @@ def build_cinema_html(bp: CinemaBlueprint, w: int, h: int) -> str:
                 "f2": bp.form_field_2_value,
                 "beams": bp.beam_tokens[:3],
                 "claims": claim_js_data,
+                "sched": schedule,
+                "first": first_scene,
+                "orbStyle": bp.orb_style,
             },
             ensure_ascii=False,
         )
@@ -97,12 +155,31 @@ def build_cinema_html(bp: CinemaBlueprint, w: int, h: int) -> str:
     )
 
     ring_w_scale = 1.45 if is_wide else 1.0
+    light_bg = LIGHTING_CSS.get(bp.lighting_id, LIGHTING_CSS["violet_top_cyan_bot"])
+    if bp.texture_id == "fine_grid":
+        tex_bg = ", linear-gradient(rgba(121,145,246,0.045) 1px, transparent 1px), linear-gradient(90deg, rgba(121,145,246,0.045) 1px, transparent 1px)"
+        tex_sz = f", calc(44 * var(--u)) calc(44 * var(--u)), calc(44 * var(--u)) calc(44 * var(--u))"
+    elif bp.texture_id == "pure_obsidian":
+        tex_bg = ""
+        tex_sz = ""
+    else:
+        tex_bg = ", radial-gradient(rgba(148, 163, 184, 0.065) 1px, transparent 1px)"
+        tex_sz = ", calc(36 * var(--u)) calc(36 * var(--u))"
+    light_layers = len(light_bg.split("radial-gradient")) - 1
+    atmo_size = ", ".join(["100% 100%"] * light_layers) + tex_sz
+
+    orb_extra_html = ""
+    if bp.orb_style == "orbital_rings":
+        orb_extra_html = '<div class="orb-ring-a" id="oringA"></div><div class="orb-ring-b" id="oringB"></div>'
+    elif bp.orb_style == "prism_pulse":
+        orb_extra_html = '<div class="orb-prism" id="oprism"></div>'
+
+    eyebrow_html = f'<div class="hook-eyebrow" id="heyebrow">{_e(bp.hook_eyebrow)}</div>' if bp.hook_eyebrow else '<div class="hook-eyebrow" id="heyebrow" style="display:none"></div>'
 
     css = f"""
 :root {{
   --u: {u:.4f}px;
   --void: #070614;
-  --indigo-deep: #1A1344;
   --violet: #7C3AED;
   --periwinkle: #7991F6;
   --sky: #38BEF5;
@@ -118,21 +195,16 @@ html, body {{
   -webkit-font-smoothing: antialiased;
 }}
 
-/* Authentic PursTech obsidian-indigo dual volumetric lighting (Violet top-left + Cyan bottom-right) */
 .atmo {{
   position: absolute; inset: 0; pointer-events: none;
-  background:
-    radial-gradient(ellipse 68% 44% at 24% 8%, rgba(124, 58, 237, 0.28) 0%, rgba(79, 70, 229, 0.10) 42%, rgba(7, 6, 20, 0) 74%),
-    radial-gradient(ellipse 64% 44% at 80% 92%, rgba(35, 207, 238, 0.22) 0%, rgba(6, 182, 212, 0.08) 44%, rgba(7, 6, 20, 0) 72%),
-    radial-gradient(rgba(148, 163, 184, 0.065) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, calc(36 * var(--u)) calc(36 * var(--u));
+  background: {light_bg}{tex_bg};
+  background-size: {atmo_size};
 }}
 .vignette {{
   position: absolute; inset: 0; pointer-events: none; z-index: 30;
   background: radial-gradient(circle at 50% 50%, transparent 56%, rgba(3, 2, 10, 0.72) 100%);
 }}
 
-/* Subtle quiet-luxury top brand pill (matches official PursTech video framing) */
 .top-pill {{
   position: absolute; top: calc({74 if not is_wide else 42} * var(--u)); left: 50%;
   transform: translateX(-50%); z-index: 25;
@@ -151,17 +223,13 @@ html, body {{
   background: var(--cyan); box-shadow: 0 0 calc(10 * var(--u)) var(--cyan);
 }}
 
-/* Scene containers */
 .sc {{
   position: absolute; inset: 0;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   opacity: 0; pointer-events: none; will-change: transform, opacity, filter;
 }}
 
-/* Official PursTech Wordmark + Signature Gradient Underline Bar */
-.pt-word {{
-  font-weight: 800; letter-spacing: -0.03em; color: #FFFFFF; line-height: 1.05;
-}}
+.pt-word {{ font-weight: 800; letter-spacing: -0.03em; color: #FFFFFF; line-height: 1.05; }}
 .pt-word .pt-tech {{
   background: var(--brand-grad);
   -webkit-background-clip: text; background-clip: text; color: transparent;
@@ -173,7 +241,12 @@ html, body {{
   box-shadow: 0 0 calc(18 * var(--u)) rgba(35, 207, 238, 0.55);
 }}
 
-/* ── SCENE 1: 3x3 Obsidian Glass Category Grid + Z-Zoom ── */
+/* ── SCENE 1: 3x3 Obsidian Glass Category Grid + Optional Cold-Feed Hook Eyebrow ── */
+.hook-eyebrow {{
+  font-size: calc(36 * var(--u)); font-weight: 700; letter-spacing: -0.025em;
+  color: #E2E8F0; margin-bottom: calc(38 * var(--u));
+  text-shadow: 0 0 calc(28 * var(--u)) rgba(124, 58, 237, 0.35);
+}}
 .grid-cam {{
   display: grid;
   grid-template-columns: repeat(3, calc({310 if not is_wide else 340} * var(--u)));
@@ -248,11 +321,31 @@ html, body {{
 .res-badge {{ font-size: calc(17 * var(--u)); font-weight: 700; letter-spacing: 0.08em; color: var(--cyan); text-transform: uppercase; }}
 .res-txt {{ font-size: calc(22 * var(--u)); color: #E2E8F0; margin-top: calc(4 * var(--u)); }}
 
-/* ── SCENE 3: Liquid-Glass Volumetric 3D Brand Orb + Official PursTech Lockup ── */
+/* ── SCENE 3: Liquid-Glass / Orbital-Rings / Prism-Pulse Brand Orb ── */
 .orb-halo {{
   position: absolute; width: calc(560 * var(--u)); height: calc(560 * var(--u));
   border-radius: 50%; pointer-events: none;
   background: radial-gradient(circle, rgba(124, 58, 237, 0.28) 0%, rgba(35, 207, 238, 0.14) 44%, transparent 72%);
+}}
+.orb-stage {{ position: relative; display: flex; align-items: center; justify-content: center; }}
+.orb-ring-a, .orb-ring-b {{
+  position: absolute; border-radius: 50%; pointer-events: none;
+}}
+.orb-ring-a {{
+  width: calc(380 * var(--u)); height: calc(380 * var(--u));
+  border: 2px solid transparent;
+  border-top-color: rgba(35, 207, 238, 0.80); border-right-color: rgba(124, 58, 237, 0.55);
+}}
+.orb-ring-b {{
+  width: calc(440 * var(--u)); height: calc(440 * var(--u));
+  border: 1.5px solid transparent;
+  border-bottom-color: rgba(121, 145, 246, 0.72); border-left-color: rgba(35, 207, 238, 0.40);
+}}
+.orb-prism {{
+  position: absolute; width: calc(340 * var(--u)); height: calc(340 * var(--u));
+  border-radius: calc(48 * var(--u)); pointer-events: none;
+  border: 1.5px solid rgba(56, 190, 245, 0.45);
+  box-shadow: 0 0 calc(45 * var(--u)) rgba(124, 58, 237, 0.25);
 }}
 .orb-shell {{
   position: relative;
@@ -270,15 +363,8 @@ html, body {{
   filter: blur(calc(20 * var(--u)));
   opacity: 0.92;
   background: conic-gradient(
-    from 0deg,
-    #080718 0deg,
-    #7C3AED 55deg,
-    #7991F6 105deg,
-    #080718 165deg,
-    #23CFEE 235deg,
-    #38BEF5 280deg,
-    #080718 345deg,
-    #080718 360deg
+    from 0deg, #080718 0deg, #7C3AED 55deg, #7991F6 105deg,
+    #080718 165deg, #23CFEE 235deg, #38BEF5 280deg, #080718 345deg, #080718 360deg
   );
 }}
 .orb-glass {{
@@ -295,18 +381,15 @@ html, body {{
   border: 1.5px solid rgba(186, 230, 253, 0.55);
   box-shadow: 0 0 calc(20 * var(--u)) rgba(56, 190, 245, 0.45);
 }}
-.s3-lockup {{
-  position: relative; margin-top: calc(44 * var(--u)); text-align: center; opacity: 0;
-}}
+.s3-lockup {{ position: relative; margin-top: calc(44 * var(--u)); text-align: center; opacity: 0; }}
 .s3-lockup .pt-word {{ font-size: calc(68 * var(--u)); }}
 .s3-lockup .pt-bar {{ width: calc(150 * var(--u)); }}
 
-/* ── SCENE 4: Volumetric Brand Light-Beam Ribbon (Cyan -> Violet) ── */
+/* ── SCENE 4: Volumetric Brand Light-Beam Ribbon ── */
 .beam-bar {{
   position: relative; width: 100%; height: calc(210 * var(--u)); overflow: hidden;
   display: flex; align-items: center; justify-content: center;
-  background:
-    linear-gradient(180deg, rgba(7,6,20,0) 0%, rgba(124,58,237,0.34) 26%, rgba(56,190,245,0.82) 50%, rgba(35,207,238,0.34) 74%, rgba(7,6,20,0) 100%);
+  background: linear-gradient(180deg, rgba(7,6,20,0) 0%, rgba(124,58,237,0.34) 26%, rgba(56,190,245,0.82) 50%, rgba(35,207,238,0.34) 74%, rgba(7,6,20,0) 100%);
   box-shadow: 0 0 calc(95 * var(--u)) rgba(56, 190, 245, 0.36);
 }}
 .beam-flare {{
@@ -325,7 +408,7 @@ html, body {{
   color: #FFFFFF; text-shadow: 0 0 calc(28 * var(--u)) rgba(255,255,255,0.60);
 }}
 
-/* ── SCENE 5: Concentric Contour Ripples + 2-Word Brand-Gradient Claims ── */
+/* ── SCENE 5: Concentric Contour Ripples + 2-Word Claims ── */
 .contours {{ position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }}
 .c-ring {{
   position: absolute; border-radius: calc(90 * var(--u));
@@ -387,7 +470,7 @@ html, body {{
 .spot-t {{ font-size: calc(32 * var(--u)); font-weight: 700; color: #FFFFFF; letter-spacing: -0.02em; }}
 .spot-s {{ font-size: calc(22 * var(--u)); color: #CBD5E1; margin-top: calc(6 * var(--u)); }}
 
-/* ── SCENE 7: Dual-Node Energy Bridge + 3D Code Horizon ── */
+/* ── SCENE 7: Dual-Node Energy Bridge + 3-Tone Syntax 3D Code Horizon ── */
 .bridge-row {{ display: flex; align-items: center; justify-content: center; gap: calc(28 * var(--u)); position: relative; }}
 .b-pill {{
   min-width: calc(290 * var(--u)); padding: calc(28 * var(--u)) calc(36 * var(--u));
@@ -409,14 +492,17 @@ html, body {{
 .ch-plane {{
   width: calc({960 if not is_wide else 1320} * var(--u));
   padding: calc(40 * var(--u)) calc(44 * var(--u));
-  border-top: 1.5px solid rgba(56, 190, 245, 0.65);
-  border-bottom: 1px solid rgba(124, 58, 237, 0.40);
-  background: linear-gradient(180deg, rgba(42, 26, 94, 0.34), rgba(7, 6, 20, 0.90));
+  border-top: 2px solid rgba(35, 207, 238, 0.80);
+  border-bottom: 1px solid rgba(124, 58, 237, 0.45);
+  background: linear-gradient(180deg, rgba(42, 26, 94, 0.38), rgba(7, 6, 20, 0.92));
+  box-shadow: 0 calc(-10 * var(--u)) calc(36 * var(--u)) rgba(35, 207, 238, 0.18);
   transform: rotateX(26deg);
   font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace;
-  font-size: calc({21 if not is_wide else 23} * var(--u)); line-height: 1.95; color: #BAE6FD;
+  font-size: calc({21 if not is_wide else 23} * var(--u)); line-height: 1.95; color: #F1F5F9;
 }}
 .ch-line {{ white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
+.ck-kw {{ color: #C4B5FD; font-weight: 700; }}
+.ck-str {{ color: #67E8F9; }}
 
 /* ── SCENE 8: Official PursTech Medallion Brand Lock + Gradient URL Pill ── */
 .outro-medallion {{
@@ -446,7 +532,6 @@ html, body {{
   opacity: 0;
 }}
 
-/* ── Glowing Brand Cursor ── */
 .cur {{
   position: absolute; width: calc(46 * var(--u)); height: calc(46 * var(--u));
   z-index: 40; pointer-events: none; opacity: 0;
@@ -461,12 +546,11 @@ html, body {{
   <div class="atmo"></div>
   <div class="top-pill" id="tpill"><span class="top-dot"></span>PURSTECH.COM · 74+ FREE BROWSER TOOLS</div>
 
-  <!-- SCENE 1: 3x3 Category Grid -> Z-Zoom -->
   <section class="sc" id="s1">
+    {eyebrow_html}
     <div class="grid-cam" id="gcam">{"".join(tiles_html)}</div>
   </section>
 
-  <!-- SCENE 2: Live Form + Instant Result -->
   <section class="sc" id="s2">
     <div class="form-card">
       <div class="f-hdr">{_e(bp.form_title)}</div>
@@ -485,12 +569,14 @@ html, body {{
     </div>
   </section>
 
-  <!-- SCENE 3: Liquid-Glass Volumetric Orb + Official PursTech Lockup -->
   <section class="sc" id="s3">
     <div class="orb-halo" id="ohalo"></div>
-    <div class="orb-shell" id="oshell">
-      <div class="orb-conic" id="oconic"></div>
-      <div class="orb-glass"></div>
+    <div class="orb-stage">
+      {orb_extra_html}
+      <div class="orb-shell" id="oshell">
+        <div class="orb-conic" id="oconic"></div>
+        <div class="orb-glass"></div>
+      </div>
     </div>
     <div class="s3-lockup" id="s3brand">
       <div class="pt-word">Purs<span class="pt-tech">Tech</span></div>
@@ -498,7 +584,6 @@ html, body {{
     </div>
   </section>
 
-  <!-- SCENE 4: Brand Light Beam -->
   <section class="sc" id="s4">
     <div class="beam-bar" id="bbar">
       <div class="beam-flare" id="bflare"></div>
@@ -508,7 +593,6 @@ html, body {{
     </div>
   </section>
 
-  <!-- SCENE 5: Concentric Contour Ripples + 2-Word Claims -->
   <section class="sc" id="s5">
     <div class="contours">
       <div class="c-ring" id="cr0" style="width:calc({int(360*ring_w_scale)}*var(--u));height:calc(360*var(--u));"></div>
@@ -519,7 +603,6 @@ html, body {{
     <div class="claim-txt" id="ctxt"><span id="ctxt-p"></span> <span class="claim-accent" id="ctxt-a"></span></div>
   </section>
 
-  <!-- SCENE 6: Corner-Node Framed UI + Depth-of-Field Spotlight -->
   <section class="sc" id="s6">
     <div class="node-frame" id="nframe">
       <span class="c-dot cd-tl"></span><span class="c-dot cd-tr"></span>
@@ -536,7 +619,6 @@ html, body {{
     </div>
   </section>
 
-  <!-- SCENE 7: Dual-Node Energy Bridge + 3D Code Horizon -->
   <section class="sc" id="s7">
     <div class="bridge-row" id="brow">
       <div class="b-pill" id="bpl">{_e(bp.bridge_left)}</div>
@@ -548,7 +630,6 @@ html, body {{
     </div>
   </section>
 
-  <!-- SCENE 8: Official PursTech Medallion Brand Lock + Gradient URL Pill -->
   <section class="sc" id="s8">
     <div class="outro-medallion" id="obrand">
       <div class="pt-word">Purs<span class="pt-tech">Tech</span></div>
@@ -558,7 +639,6 @@ html, body {{
     <div class="outro-url-pill" id="ourl">{_e(bp.url_display)}</div>
   </section>
 
-  <!-- Glowing Brand Cursor -->
   <div class="cur" id="cur">
     <svg viewBox="0 0 24 24" fill="#23CFEE" stroke="#E0F2FE" stroke-width="1.2">
       <path d="M4 2l15 9-6.5 1.8L9.5 20z"/>
@@ -574,15 +654,20 @@ html, body {{
 STEP_JS = r"""(tMs) => {
   const s = tMs / 1000.0;
   const M = window.__CINEMA_META__;
+  const S = M.sched;
   const clamp = (v, a=0, b=1) => Math.max(a, Math.min(b, v));
   const easeOutExpo = (x) => x >= 1 ? 1 : 1 - Math.pow(2, -10 * clamp(x));
   const easeInOutQuart = (x) => {
     const c = clamp(x);
     return c < 0.5 ? 8 * c * c * c * c : 1 - Math.pow(-2 * c + 2, 4) / 2;
   };
-  const win = (st, en, fin=0.28, fout=0.24) => {
+  const win = (key, fin=0.28, fout=0.24) => {
+    const pair = S[key];
+    if (!pair) return 0;
+    const [st, en] = pair;
     if (s < st || s > en) return 0;
-    const a = fin <= 0 ? 1 : easeOutExpo((s - st) / fin);
+    const isFirst = key === M.first && st <= 0.01;
+    const a = (isFirst || fin <= 0) ? 1 : easeOutExpo((s - st) / fin);
     const b = en >= 23.9 ? 1 : easeOutExpo((en - s) / fout);
     return Math.min(a, b);
   };
@@ -592,54 +677,55 @@ STEP_JS = r"""(tMs) => {
     if (el) el.style.opacity = op.toFixed(4);
   };
 
-  // Scene windows (24.0s total) — Scene 1 starts immediately visible (fin=0) so Frame 0 is a sharp thumbnail
-  const o1 = win(0.0, 3.25, 0.0, 0.35);
-  const o2 = win(3.15, 6.25, 0.30, 0.28);
-  const o3 = win(6.15, 8.85, 0.32, 0.28);
-  const o4 = win(8.75, 11.45, 0.22, 0.22);
-  const o5 = win(11.35, 14.85, 0.25, 0.25);
-  const o6 = win(14.75, 18.85, 0.28, 0.28);
-  const o7 = win(18.75, 21.45, 0.25, 0.25);
-  const o8 = win(21.35, 24.50, 0.45, 0.01);
+  const o1 = win('s1', 0.30, 0.32);
+  const o2 = win('s2', 0.30, 0.28);
+  const o3 = win('s3', 0.32, 0.28);
+  const o4 = win('s4', 0.22, 0.22);
+  const o5 = win('s5', 0.25, 0.25);
+  const o6 = win('s6', 0.28, 0.28);
+  const o7 = win('s7', 0.25, 0.25);
+  const o8 = win('s8', 0.45, 0.01);
 
   setScene('s1', o1); setScene('s2', o2); setScene('s3', o3); setScene('s4', o4);
   setScene('s5', o5); setScene('s6', o6); setScene('s7', o7); setScene('s8', o8);
 
-  // Subtle top brand pill anchors vertical composition on UI & outro scenes
-  const s1ZoomFade = 1 - easeInOutQuart((s - 1.72) / 0.85);
+  const ls1 = S.s1 ? (s - S.s1[0]) : 0;
+  const s1ZoomFade = 1 - easeInOutQuart((ls1 - 1.72) / 0.85);
   const pillOp = Math.max(o1 * s1ZoomFade, o2, o6, o8) * 0.88;
   document.getElementById('tpill').style.opacity = pillOp.toFixed(3);
 
   const cur = document.getElementById('cur');
   cur.style.opacity = 0;
 
-  // ── SCENE 1: 3x3 Grid -> Cursor Click @ 1.55s -> Z-Depth Zoom ──
-  if (o1 > 0.001) {
+  // ── SCENE 1: 3x3 Grid -> Cursor Click -> Z-Depth Zoom (local time ls1) ──
+  if (o1 > 0.001 && S.s1) {
     const gcam = document.getElementById('gcam');
     const hero = document.getElementById('gt4');
-    const zoomP = easeInOutQuart((s - 1.72) / 1.43);
-    const sc = 0.94 + easeOutExpo(s / 1.15) * 0.06 + zoomP * 1.45;
+    const eb = document.getElementById('heyebrow');
+    const zoomP = easeInOutQuart((ls1 - 1.72) / 1.43);
+    const sc = 0.94 + easeOutExpo(ls1 / 1.15) * 0.06 + zoomP * 1.45;
     gcam.style.transform = `scale(${sc.toFixed(4)})`;
+    eb.style.opacity = (1 - easeInOutQuart((ls1 - 1.55) / 0.55)).toFixed(3);
 
-    const tilePress = (s > 1.53 && s < 1.71) ? 0.96 : 1.0;
+    const tilePress = (ls1 > 1.53 && ls1 < 1.71) ? 0.96 : 1.0;
     hero.style.transform = `scale(${tilePress})`;
 
-    if (s < 2.05) {
-      const tx = window.innerWidth * 0.525, ty = window.innerHeight * 0.52;
+    if (ls1 < 2.05) {
+      const tx = window.innerWidth * 0.525, ty = window.innerHeight * 0.54;
       const sx = window.innerWidth * 0.80, sy = window.innerHeight * 0.78;
-      const mp = easeOutExpo((s - 0.30) / 1.15);
-      cur.style.opacity = clamp((s - 0.22) / 0.20) * (1 - clamp((s - 1.74) / 0.22));
+      const mp = easeOutExpo((ls1 - 0.30) / 1.15);
+      cur.style.opacity = clamp((ls1 - 0.22) / 0.20) * (1 - clamp((ls1 - 1.74) / 0.22));
       cur.style.left = (sx + (tx - sx) * mp) + 'px';
       cur.style.top = (sy + (ty - sy) * mp) + 'px';
-      const press = (s > 1.53 && s < 1.71) ? 0.80 : 1.0;
-      cur.style.transform = `scale(${press})`;
+      cur.style.transform = `scale(${(ls1 > 1.53 && ls1 < 1.71) ? 0.80 : 1.0})`;
     }
   }
 
-  // ── SCENE 2: Live Form Typing (3.45->4.08s, 4.12->4.75s) -> Click @ 5.05s -> Bloom @ 5.25s ──
-  if (o2 > 0.001) {
-    const p1 = clamp((s - 3.45) / 0.63);
-    const p2 = clamp((s - 4.12) / 0.63);
+  // ── SCENE 2: Live Form Typing -> Click -> Result Bloom (local time ls2) ──
+  if (o2 > 0.001 && S.s2) {
+    const ls2 = s - S.s2[0];
+    const p1 = clamp((ls2 - 0.30) / 0.63);
+    const p2 = clamp((ls2 - 0.97) / 0.63);
     const inp1 = document.getElementById('inp1');
     const inp2 = document.getElementById('inp2');
     const car1 = document.getElementById('car1');
@@ -647,52 +733,61 @@ STEP_JS = r"""(tMs) => {
     document.getElementById('inp1-txt').textContent = M.f1.slice(0, Math.floor(p1 * M.f1.length));
     document.getElementById('inp2-txt').textContent = M.f2.slice(0, Math.floor(p2 * M.f2.length));
 
-    const onF2 = s >= 4.10;
+    const onF2 = ls2 >= 0.95;
     inp1.classList.toggle('active', !onF2);
-    inp2.classList.toggle('active', onF2 && s < 4.95);
+    inp2.classList.toggle('active', onF2 && ls2 < 1.80);
     const blink = Math.floor(s * 5) % 2 === 0 ? 1 : 0.2;
-    car1.style.opacity = (!onF2 && s >= 3.40) ? blink : 0;
-    car2.style.opacity = (onF2 && s < 4.88) ? blink : 0;
+    car1.style.opacity = (!onF2 && ls2 >= 0.25) ? blink : 0;
+    car2.style.opacity = (onF2 && ls2 < 1.73) ? blink : 0;
 
     const btn = document.getElementById('fbtn');
-    btn.style.transform = (s > 5.03 && s < 5.20) ? 'scale(0.95)' : 'scale(1.0)';
+    btn.style.transform = (ls2 > 1.88 && ls2 < 2.05) ? 'scale(0.95)' : 'scale(1.0)';
 
     const rpop = document.getElementById('rpop');
-    const rp = easeOutExpo((s - 5.25) / 0.42);
+    const rp = easeOutExpo((ls2 - 2.10) / 0.42);
     rpop.style.opacity = rp;
     rpop.style.transform = `translateY(${(1 - rp) * 18}px)`;
 
-    if (s >= 4.45 && s < 5.50) {
+    if (ls2 >= 1.30 && ls2 < 2.35) {
       const rc = btn.getBoundingClientRect();
       const tx = rc.left + rc.width * 0.50, ty = rc.top + rc.height * 0.50;
       const sx = window.innerWidth * 0.35, sy = window.innerHeight * 0.76;
-      const mp = easeOutExpo((s - 4.45) / 0.55);
-      cur.style.opacity = clamp((s - 4.45) / 0.15) * (1 - clamp((s - 5.25) / 0.20));
+      const mp = easeOutExpo((ls2 - 1.30) / 0.55);
+      cur.style.opacity = clamp((ls2 - 1.30) / 0.15) * (1 - clamp((ls2 - 2.10) / 0.20));
       cur.style.left = (sx + (tx - sx) * mp) + 'px';
       cur.style.top = (sy + (ty - sy) * mp) + 'px';
-      cur.style.transform = `scale(${(s > 5.03 && s < 5.20) ? 0.80 : 1.0})`;
+      cur.style.transform = `scale(${(ls2 > 1.88 && ls2 < 2.05) ? 0.80 : 1.0})`;
     }
   }
 
-  // ── SCENE 3: Liquid-Glass Volumetric Orb + Official PursTech Lockup ──
-  if (o3 > 0.001) {
+  // ── SCENE 3: Brand Orb + Official PursTech Lockup (local time ls3) ──
+  if (o3 > 0.001 && S.s3) {
+    const ls3 = s - S.s3[0];
     const oc = document.getElementById('oconic');
     const os = document.getElementById('oshell');
     const oh = document.getElementById('ohalo');
     const bw = document.getElementById('s3brand');
-    const p3 = easeOutExpo((s - 6.20) / 0.75);
-    oc.style.transform = `rotate(${((s - 6.15) * 95).toFixed(2)}deg)`;
+    const p3 = easeOutExpo((ls3 - 0.05) / 0.75);
+    oc.style.transform = `rotate(${(ls3 * 95).toFixed(2)}deg)`;
     os.style.transform = `scale(${(0.76 + p3 * 0.24).toFixed(4)})`;
-    oh.style.transform = `scale(${(0.92 + Math.sin((s - 6.15) * 2.4) * 0.08).toFixed(4)})`;
-    const bp3 = easeOutExpo((s - 6.75) / 0.55);
+    oh.style.transform = `scale(${(0.92 + Math.sin(ls3 * 2.4) * 0.08).toFixed(4)})`;
+    const rA = document.getElementById('oringA');
+    const rB = document.getElementById('oringB');
+    const pr = document.getElementById('oprism');
+    if (rA) rA.style.transform = `rotate(${(ls3 * 65).toFixed(1)}deg)`;
+    if (rB) rB.style.transform = `rotate(${(-ls3 * 45).toFixed(1)}deg)`;
+    if (pr) pr.style.transform = `rotate(${(45 + ls3 * 28).toFixed(1)}deg) scale(${(0.95 + Math.sin(ls3 * 3) * 0.05).toFixed(3)})`;
+    const bp3 = easeOutExpo((ls3 - 0.60) / 0.55);
     bw.style.opacity = bp3;
     bw.style.transform = `translateY(${(1 - bp3) * 22}px)`;
   }
 
-  // ── SCENE 4: Volumetric Brand Light Beam (8.75s, 9.65s, 10.55s) ──
-  if (o4 > 0.001) {
-    const seg = Math.min(2, Math.floor((s - 8.75) / 0.90));
-    const localP = clamp(((s - 8.75) - seg * 0.90) / 0.90);
+  // ── SCENE 4: Volumetric Brand Light Beam (local time ls4) ──
+  if (o4 > 0.001 && S.s4) {
+    const ls4 = s - S.s4[0];
+    const segD = (S.s4[1] - S.s4[0]) / 3.0;
+    const seg = Math.min(2, Math.floor(ls4 / segD));
+    const localP = clamp((ls4 - seg * segD) / segD);
     const bt = document.getElementById('btxt');
     const bf = document.getElementById('bflare');
     bt.textContent = M.beams[Math.max(0, seg)] || M.beams[0];
@@ -702,16 +797,17 @@ STEP_JS = r"""(tMs) => {
     bf.style.left = `${(localP * 120 - 15).toFixed(1)}%`;
   }
 
-  // ── SCENE 5: Concentric Contour Ripples + 2-Word Claims (11.40s, 12.55s, 13.70s) ──
-  if (o5 > 0.001) {
-    const dt5 = Math.max(0, s - 11.40);
+  // ── SCENE 5: Concentric Contour Ripples + 2-Word Claims (local time ls5) ──
+  if (o5 > 0.001 && S.s5) {
+    const ls5 = Math.max(0, s - S.s5[0]);
     for (let i = 0; i < 4; i++) {
       const rEl = document.getElementById('cr' + i);
-      const pulse = 1.0 + Math.sin(dt5 * 2.1 - i * 0.65) * 0.045;
+      const pulse = 1.0 + Math.sin(ls5 * 2.1 - i * 0.65) * 0.045;
       rEl.style.transform = `scale(${pulse.toFixed(4)})`;
     }
-    const seg = Math.min(2, Math.floor(dt5 / 1.15));
-    const lp = clamp((dt5 - seg * 1.15) / 1.15);
+    const segD = (S.s5[1] - S.s5[0]) / 3.0;
+    const seg = Math.min(2, Math.floor(ls5 / segD));
+    const lp = clamp((ls5 - seg * segD) / segD);
     const cObj = M.claims[Math.max(0, seg)] || M.claims[0];
     const ctxt = document.getElementById('ctxt');
     document.getElementById('ctxt-p').textContent = cObj.p;
@@ -722,21 +818,23 @@ STEP_JS = r"""(tMs) => {
     ctxt.style.transform = `scale(${(0.95 + fade * 0.05).toFixed(4)})`;
   }
 
-  // ── SCENE 6: Corner-Node UI -> Depth-of-Field Blur + Spotlight Card @ 16.75s ──
-  if (o6 > 0.001) {
+  // ── SCENE 6: Corner-Node UI -> Depth-of-Field Blur + Spotlight (local time ls6) ──
+  if (o6 > 0.001 && S.s6) {
+    const ls6 = s - S.s6[0];
     const nf = document.getElementById('nframe');
     const scard = document.getElementById('scard');
-    const blurP = easeInOutQuart((s - 16.55) / 0.55);
+    const blurP = easeInOutQuart((ls6 - 1.80) / 0.55);
     nf.style.filter = `blur(${(blurP * 7.5).toFixed(2)}px)`;
     nf.style.opacity = (1 - blurP * 0.52).toFixed(3);
     nf.style.transform = `scale(${(1.0 - blurP * 0.04).toFixed(4)})`;
-    const sp = easeOutExpo((s - 16.75) / 0.55);
+    const sp = easeOutExpo((ls6 - 2.00) / 0.55);
     scard.style.opacity = sp;
     scard.style.transform = `translateY(${((1 - sp) * 26).toFixed(1)}px) scale(${(0.94 + sp * 0.06).toFixed(4)})`;
   }
 
-  // ── SCENE 7: Dual-Node Energy Bridge -> 3D Code Horizon @ 20.10s ──
-  if (o7 > 0.001) {
+  // ── SCENE 7: Dual-Node Energy Bridge -> 3D Code Horizon (local time ls7) ──
+  if (o7 > 0.001 && S.s7) {
+    const ls7 = s - S.s7[0];
     const brow = document.getElementById('brow');
     const bpl = document.getElementById('bpl');
     const bpr = document.getElementById('bpr');
@@ -744,25 +842,26 @@ STEP_JS = r"""(tMs) => {
     const chzn = document.getElementById('chzn');
     const chplane = document.getElementById('chplane');
 
-    const snapP = easeOutExpo((s - 18.85) / 0.65);
+    const snapP = easeOutExpo((ls7 - 0.10) / 0.65);
     const gapOff = (1 - snapP) * 90;
     bpl.style.transform = `translateX(${(-gapOff).toFixed(1)}px)`;
     bpr.style.transform = `translateX(${gapOff.toFixed(1)}px)`;
-    const sparkOp = (s > 19.30 && s < 20.15) ? Math.sin(((s - 19.30) / 0.85) * Math.PI) : 0;
+    const sparkOp = (ls7 > 0.55 && ls7 < 1.40) ? Math.sin(((ls7 - 0.55) / 0.85) * Math.PI) : 0;
     bspk.style.opacity = sparkOp.toFixed(3);
 
-    const codeP = easeInOutQuart((s - 20.10) / 0.35);
+    const codeP = easeInOutQuart((ls7 - 1.35) / 0.35);
     brow.style.opacity = (1 - codeP).toFixed(3);
     chzn.style.opacity = codeP.toFixed(3);
-    const scrollY = (s - 20.10) * -24;
+    const scrollY = (ls7 - 1.35) * -24;
     chplane.style.transform = `rotateX(26deg) translateY(${scrollY.toFixed(1)}px)`;
   }
 
-  // ── SCENE 8: Official PursTech Medallion Brand Lock + Gradient URL Pill ──
-  if (o8 > 0.001) {
-    const p8 = easeOutExpo((s - 21.45) / 0.70);
-    const p8sub = easeOutExpo((s - 21.85) / 0.65);
-    const p8url = easeOutExpo((s - 22.15) / 0.55);
+  // ── SCENE 8: Official PursTech Medallion Brand Lock (local time ls8) ──
+  if (o8 > 0.001 && S.s8) {
+    const ls8 = s - S.s8[0];
+    const p8 = easeOutExpo((ls8 - 0.10) / 0.70);
+    const p8sub = easeOutExpo((ls8 - 0.50) / 0.65);
+    const p8url = easeOutExpo((ls8 - 0.80) / 0.55);
     document.getElementById('obrand').style.transform = `scale(${(0.90 + p8 * 0.10).toFixed(4)})`;
     document.getElementById('opos').style.opacity = p8sub;
     document.getElementById('opos').style.transform = `translateY(${((1 - p8sub) * 14).toFixed(1)}px)`;
@@ -776,7 +875,6 @@ STEP_JS = r"""(tMs) => {
 
 
 def _contact_sheet_frames(total_frames: int, fps: int, dur: float) -> list[int]:
-    """Computes 6 valid frame indices for the 3x2 visual QA contact sheet regardless of --dur."""
     if dur >= 23.0:
         targets_sec = [1.4, 5.4, 7.2, 12.2, 17.5, 22.5]
         return [min(total_frames - 1, max(0, int(round(t * fps)))) for t in targets_sec]
@@ -820,6 +918,7 @@ def render_cinema_cut(
     total_frames = max(6, int(round(dur * fps)))
     final_mp4 = os.path.join(out_dir, f"{cfg['prefix']}_{bp.slug}.mp4")
     sheet_path: str | None = os.path.join(out_dir, f"{cfg['prefix']}_{bp.slug}_contact_sheet.png")
+    schedule = ARC_SCHEDULES.get(bp.arc_id, ARC_SCHEDULES["show_first"])
 
     try:
         with sync_playwright() as p:
@@ -833,9 +932,9 @@ def render_cinema_cut(
                 page.screenshot(path=os.path.join(frames_dir, f"f{k:04d}.png"))
             browser.close()
 
-        wav_path = os.path.join(work_dir, f"{bp.slug}_{dur:.2f}s_cinema_48k.wav")
+        wav_path = os.path.join(work_dir, f"{bp.slug}_{bp.arc_id}_{bp.audio_mood}_{dur:.2f}s.wav")
         if not os.path.exists(wav_path):
-            synthesize_cinema_audio(dur, wav_path)
+            synthesize_cinema_audio(dur, wav_path, audio_mood=bp.audio_mood, scene_windows=schedule)
 
         _run_ffmpeg(
             [

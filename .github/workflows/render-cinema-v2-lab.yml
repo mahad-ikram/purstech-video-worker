@@ -1,18 +1,37 @@
-name: PursTech Cinema Engine v2 (Lab Preview)
+name: PursTech Cinema Engine v2 (Lab Preview & Busy-Proof Autopilot)
 
 on:
+  schedule:
+    # Runs hourly (4-second zero-cost pre-check) to auto-render expired Smart Window drafts when you're busy
+    - cron: "15 * * * *"
   workflow_dispatch:
     inputs:
       slug:
-        description: "Tool slug or preset (purstech-suite, image-to-excel, background-remover, time-zone-converter, or any tool slug)"
-        required: true
+        description: "Tool slug or preset (ignored if storyboard_id is provided)"
+        required: false
         default: "image-to-excel"
+      storyboard_id:
+        description: "Optional Supabase cinema_storyboards UUID (dispatched from /admin/creative)"
+        required: false
+        default: ""
       ratios:
         description: "Output cuts (comma-separated: 9x16,1x1,16x9)"
         required: true
         default: "9x16"
+      arc_id:
+        description: "Optional arc override (show_first, hook_proof, speed_run, problem_bridge)"
+        required: false
+        default: ""
+      lighting_id:
+        description: "Optional lighting override (violet_top_cyan_bot, cyan_top_violet_bot, center_indigo_halo, aurora_diagonal)"
+        required: false
+        default: ""
+      audio_mood:
+        description: "Optional audio key override (dm9_obsidian, am9_midnight, fm9_kinetic)"
+        required: false
+        default: ""
       custom_claim:
-        description: "Optional 2-word hero claim override (e.g. Zero uploads)"
+        description: "Optional 2-word hero claim override"
         required: false
         default: ""
       custom_outro:
@@ -43,7 +62,48 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Fast Pre-Check for Due Smart Window Storyboards (Schedule Only)
+        id: precheck
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          if [ "$EVENT_NAME" != "schedule" ]; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          python3 - << 'EOF'
+          import datetime as dt, json, os, urllib.parse, urllib.request
+          url = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
+          key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+          out = os.environ["GITHUB_OUTPUT"]
+          if not url or not key:
+              with open(out, "a") as f: f.write("should_run=false\n")
+              raise SystemExit(0)
+          hdrs = {"apikey": key, "Authorization": f"Bearer {key}"}
+          def get(path):
+              req = urllib.request.Request(f"{url}/rest/v1/{path}", headers=hdrs)
+              with urllib.request.urlopen(req, timeout=15) as r:
+                  return json.loads(r.read().decode("utf-8"))
+          try:
+              s = get("cinema_director_settings?id=eq.default&limit=1")
+              if not s or s[0].get("approval_mode") != "smart_window":
+                  print("[PRECHECK] Not in smart_window mode; skipping heavy setup.")
+                  with open(out, "a") as f: f.write("should_run=false\n")
+                  raise SystemExit(0)
+              now_q = urllib.parse.quote(dt.datetime.now(dt.timezone.utc).isoformat(), safe="")
+              due = get(f"cinema_storyboards?status=eq.pending_review&auto_approve_at=lte.{now_q}&select=id&limit=1")
+              should = "true" if (isinstance(due, list) and len(due) > 0) else "false"
+              print(f"[PRECHECK] Due Smart Window storyboards found: {should}")
+              with open(out, "a") as f: f.write(f"should_run={should}\n")
+          except Exception as e:
+              print(f"[PRECHECK WARN] {e}")
+              with open(out, "a") as f: f.write("should_run=false\n")
+          EOF
+
       - name: Install FFmpeg & Inter Typography
+        if: steps.precheck.outputs.should_run == 'true'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
@@ -54,42 +114,61 @@ jobs:
           fc-cache -f
 
       - name: Install Python Deps & Playwright Chromium
+        if: steps.precheck.outputs.should_run == 'true'
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           python -m playwright install chromium
           python -m playwright install-deps chromium
 
-      - name: Render Cinema Engine v2 (8-Scene Obsidian Motion)
+      - name: Render Cinema Engine v2 (Multi-Arc Brand Obsidian Motion)
+        if: steps.precheck.outputs.should_run == 'true'
         env:
+          EVENT_NAME: ${{ github.event_name }}
           INPUT_SLUG: ${{ github.event.inputs.slug }}
+          INPUT_STORYBOARD_ID: ${{ github.event.inputs.storyboard_id }}
           INPUT_RATIOS: ${{ github.event.inputs.ratios }}
+          INPUT_ARC: ${{ github.event.inputs.arc_id }}
+          INPUT_LIGHTING: ${{ github.event.inputs.lighting_id }}
+          INPUT_AUDIO: ${{ github.event.inputs.audio_mood }}
           INPUT_CLAIM: ${{ github.event.inputs.custom_claim }}
           INPUT_OUTRO: ${{ github.event.inputs.custom_outro }}
           INPUT_DRIVE: ${{ github.event.inputs.archive_to_drive }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           GOOGLE_OPS_REFRESH_TOKEN: ${{ secrets.GOOGLE_OPS_REFRESH_TOKEN }}
           GOOGLE_MEDIA_REFRESH_TOKEN: ${{ secrets.GOOGLE_MEDIA_REFRESH_TOKEN }}
           GDRIVE_OUTPUT_FOLDER_ID: ${{ secrets.GDRIVE_OUTPUT_FOLDER_ID }}
         run: |
-          SAFE_SLUG="$(printf '%s' "$INPUT_SLUG" | tr '[:upper:]' '[:lower:]' | sed -E 's|^/?tools/||; s/[^a-z0-9-]+/-/g; s/^-+|-+$//g')"
-          echo "SAFE_SLUG=${SAFE_SLUG:-purstech-suite}" >> "$GITHUB_ENV"
+          if [ "$EVENT_NAME" = "schedule" ]; then
+            echo "SAFE_SLUG=autopilot" >> "$GITHUB_ENV"
+            python3 -m cinema_v2.cli --process-due --drive
+            exit 0
+          fi
 
-          ARGS=(--slug "$INPUT_SLUG" --ratios "$INPUT_RATIOS")
-          if [ -n "$INPUT_CLAIM" ]; then
-            ARGS+=(--claim "$INPUT_CLAIM")
+          RAW_ID="${INPUT_SLUG:-purstech-suite}"
+          SAFE_SLUG="$(printf '%s' "$RAW_ID" | tr '[:upper:]' '[:lower:]' | sed -E 's|^/?tools/||; s/[^a-z0-9-]+/-/g; s/^-+|-+$//g')"
+          echo "SAFE_SLUG=${SAFE_SLUG:-cinema-v2}" >> "$GITHUB_ENV"
+
+          ARGS=(--ratios "${INPUT_RATIOS:-9x16}")
+          if [ -n "$INPUT_STORYBOARD_ID" ]; then
+            ARGS+=(--storyboard-id "$INPUT_STORYBOARD_ID")
+          else
+            ARGS+=(--slug "${INPUT_SLUG:-image-to-excel}")
           fi
-          if [ -n "$INPUT_OUTRO" ]; then
-            ARGS+=(--outro "$INPUT_OUTRO")
-          fi
-          if [ "$INPUT_DRIVE" = "true" ]; then
-            ARGS+=(--drive)
-          fi
+          if [ -n "$INPUT_ARC" ]; then ARGS+=(--arc "$INPUT_ARC"); fi
+          if [ -n "$INPUT_LIGHTING" ]; then ARGS+=(--lighting "$INPUT_LIGHTING"); fi
+          if [ -n "$INPUT_AUDIO" ]; then ARGS+=(--audio-mood "$INPUT_AUDIO"); fi
+          if [ -n "$INPUT_CLAIM" ]; then ARGS+=(--claim "$INPUT_CLAIM"); fi
+          if [ -n "$INPUT_OUTRO" ]; then ARGS+=(--outro "$INPUT_OUTRO"); fi
+          if [ "$INPUT_DRIVE" = "true" ]; then ARGS+=(--drive); fi
           python3 -m cinema_v2.cli "${ARGS[@]}"
 
       - name: Upload Cinema v2 MP4 & Contact Sheet Artifacts (30 Days)
-        if: always()
+        if: always() && steps.precheck.outputs.should_run == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: purstech-cinema-v2-${{ env.SAFE_SLUG }}-${{ github.run_number }}

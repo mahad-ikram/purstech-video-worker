@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """
-PursTech Cinema Engine v2 — Scene Director & Tool Presets
-Maps any PursTech tool slug into an 8-scene, 24-second ElevenLabs-grade
-obsidian motion-graphics blueprint (show-first, quiet-luxury copywriting).
+PursTech Cinema Engine v2 — Scene Director, Presets & Anti-Repetition Variant Engine
+Supports 432 on-brand visual/audio combinations across 4 narrative arcs,
+4 PursTech lighting angles, 3 textures, 3 musical keys, and 3 orb styles,
+plus direct hydration from Gemini Creative Director JSON storyboards.
 """
 
 from __future__ import annotations
@@ -11,13 +12,19 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+VALID_ARCS = ("show_first", "hook_proof", "speed_run", "problem_bridge")
+VALID_LIGHTING = ("violet_top_cyan_bot", "cyan_top_violet_bot", "center_indigo_halo", "aurora_diagonal")
+VALID_TEXTURES = ("micro_dots", "fine_grid", "pure_obsidian")
+VALID_AUDIO_MOODS = ("dm9_obsidian", "am9_midnight", "fm9_kinetic")
+VALID_ORB_STYLES = ("liquid_sphere", "orbital_rings", "prism_pulse")
+
 
 @dataclass(frozen=True)
 class CinemaBlueprint:
     slug: str
     tool_name: str
     url_display: str
-    grid_tiles: list[tuple[str, str]]  # 9 tiles: (icon_svg_key, label); index 4 is hero center
+    grid_tiles: list[tuple[str, str]]      # 9 tiles: (icon_svg_key, label); index 4 is hero center
     form_title: str
     form_field_1_label: str
     form_field_1_value: str
@@ -26,16 +33,22 @@ class CinemaBlueprint:
     form_cta: str
     instant_output_badge: str
     instant_output_text: str
-    beam_tokens: list[str]             # 3 tokens swept across glowing cyan light beam
-    contour_claims: list[tuple[str, str]]  # 2-word kinetic claims: (plain_prefix, cyan_accent)
+    beam_tokens: list[str]                 # 3 tokens swept across glowing light beam
+    contour_claims: list[tuple[str, str]]  # 3 two-word kinetic claims: (plain_prefix, gradient_accent)
     demo_window_title: str
     demo_rows: list[tuple[str, str, str]]  # 3 rows shown in corner-node framed UI
     spotlight_title: str
     spotlight_sub: str
     bridge_left: str
     bridge_right: str
-    code_horizon_lines: list[str]      # <= 58 chars per line so 3D code plane never wraps
+    code_horizon_lines: list[str]          # <= 58 chars per line so 3D code plane never wraps
     outro_positioning: str
+    hook_eyebrow: str = ""                 # Optional 3-4 word cold-feed hook above Scene 1
+    arc_id: str = "show_first"
+    lighting_id: str = "violet_top_cyan_bot"
+    texture_id: str = "micro_dots"
+    audio_mood: str = "dm9_obsidian"
+    orb_style: str = "liquid_sphere"
     dur: float = 24.0
     extra: dict[str, Any] = field(default_factory=dict)
 
@@ -45,6 +58,7 @@ PRESETS: dict[str, CinemaBlueprint] = {
         slug="image-to-excel",
         tool_name="Image to Excel OCR",
         url_display="purstech.com/tools/image-to-excel",
+        hook_eyebrow="Stop retyping tables.",
         grid_tiles=[
             ("pdf", "PDF Merge"),
             ("img", "BG Remover"),
@@ -86,11 +100,17 @@ PRESETS: dict[str, CinemaBlueprint] = {
             "exportSheet(sanitizeCells(rows), 'invoice.xls');",
         ],
         outro_positioning="Browser Tools for Builders",
+        arc_id="show_first",
+        lighting_id="violet_top_cyan_bot",
+        texture_id="micro_dots",
+        audio_mood="dm9_obsidian",
+        orb_style="liquid_sphere",
     ),
     "background-remover": CinemaBlueprint(
         slug="background-remover",
         tool_name="AI Background Remover",
         url_display="purstech.com/tools/background-remover",
+        hook_eyebrow="Cutouts without uploads.",
         grid_tiles=[
             ("table", "Image to Excel"),
             ("pdf", "PDF Compress"),
@@ -132,11 +152,17 @@ PRESETS: dict[str, CinemaBlueprint] = {
             "downloadLocal(canvas.toBlob('image/png'), 'out.png');",
         ],
         outro_positioning="Local AI Tools for Creators",
+        arc_id="hook_proof",
+        lighting_id="cyan_top_violet_bot",
+        texture_id="fine_grid",
+        audio_mood="am9_midnight",
+        orb_style="orbital_rings",
     ),
     "time-zone-converter": CinemaBlueprint(
         slug="time-zone-converter",
         tool_name="Time Zone Converter",
         url_display="purstech.com/tools/time-zone-converter",
+        hook_eyebrow="Zero DST guesswork.",
         grid_tiles=[
             ("table", "Image to Excel"),
             ("img", "BG Remover"),
@@ -178,11 +204,17 @@ PRESETS: dict[str, CinemaBlueprint] = {
             "clipboard.writeText(formatInvite(slot, { dst: true }));",
         ],
         outro_positioning="Precision Tools for Global Teams",
+        arc_id="speed_run",
+        lighting_id="center_indigo_halo",
+        texture_id="pure_obsidian",
+        audio_mood="fm9_kinetic",
+        orb_style="prism_pulse",
     ),
     "purstech-suite": CinemaBlueprint(
         slug="purstech-suite",
         tool_name="PursTech Suite",
         url_display="purstech.com",
+        hook_eyebrow="74+ tools. Zero logins.",
         grid_tiles=[
             ("table", "Image to Excel"),
             ("img", "BG Remover"),
@@ -224,6 +256,11 @@ PRESETS: dict[str, CinemaBlueprint] = {
             "assert(out.bytesSent === 0 && !out.loginRequired);",
         ],
         outro_positioning="74+ Browser Tools for Builders",
+        arc_id="problem_bridge",
+        lighting_id="aurora_diagonal",
+        texture_id="micro_dots",
+        audio_mood="dm9_obsidian",
+        orb_style="liquid_sphere",
     ),
 }
 
@@ -236,18 +273,103 @@ def sanitize_slug(raw: str) -> str:
     return cleaned or "purstech-suite"
 
 
+def _pick_valid(val: str, valid: tuple[str, ...], fallback: str) -> str:
+    v = (val or "").strip().lower()
+    return v if v in valid else fallback
+
+
+def from_storyboard_dict(data: dict[str, Any], fallback_slug: str = "purstech-suite") -> CinemaBlueprint:
+    """Safely hydrates a CinemaBlueprint from Gemini Creative Director JSON or Supabase row."""
+    slug = sanitize_slug(str(data.get("slug") or data.get("tool_slug") or fallback_slug))
+    base = get_blueprint(slug)
+    sb = data.get("storyboard_json") if isinstance(data.get("storyboard_json"), dict) else data
+
+    raw_beams = sb.get("beam_tokens")
+    beams = [str(x).strip()[:18] for x in raw_beams[:3]] if isinstance(raw_beams, list) and len(raw_beams) >= 3 else base.beam_tokens
+
+    raw_claims = sb.get("contour_claims")
+    claims: list[tuple[str, str]] = []
+    if isinstance(raw_claims, list):
+        for item in raw_claims[:3]:
+            if isinstance(item, (list, tuple)) and len(item) >= 2:
+                claims.append((str(item[0]).strip()[:14], str(item[1]).strip()[:14]))
+            elif isinstance(item, dict) and item.get("prefix") and item.get("accent"):
+                claims.append((str(item["prefix"]).strip()[:14], str(item["accent"]).strip()[:14]))
+            elif isinstance(item, str) and item.strip():
+                parts = item.strip().split(None, 1)
+                claims.append((parts[0][:14], (parts[1] if len(parts) > 1 else "fast")[:14]))
+    if len(claims) < 3:
+        claims = base.contour_claims
+
+    raw_rows = sb.get("demo_rows")
+    rows: list[tuple[str, str, str]] = []
+    if isinstance(raw_rows, list):
+        for r in raw_rows[:3]:
+            if isinstance(r, (list, tuple)) and len(r) >= 3:
+                rows.append((str(r[0])[:28], str(r[1])[:16], str(r[2])[:16]))
+    if len(rows) < 3:
+        rows = base.demo_rows
+
+    raw_code = sb.get("code_horizon_lines")
+    code_lines = (
+        [str(ln).strip()[:58] for ln in raw_code[:3] if str(ln).strip()]
+        if isinstance(raw_code, list)
+        else []
+    )
+    if len(code_lines) < 3:
+        code_lines = base.code_horizon_lines
+
+    tool_name = str(sb.get("tool_name") or data.get("tool_name") or base.tool_name).strip()[:40]
+    tiles = list(base.grid_tiles)
+    tiles[4] = (tiles[4][0], tool_name[:16])
+
+    return CinemaBlueprint(
+        slug=slug,
+        tool_name=tool_name,
+        url_display=str(sb.get("url_display") or base.url_display).strip()[:64],
+        hook_eyebrow=str(sb.get("hook_eyebrow") or base.hook_eyebrow).strip()[:42],
+        grid_tiles=tiles,
+        form_title=str(sb.get("form_title") or base.form_title).strip()[:42],
+        form_field_1_label=str(sb.get("form_field_1_label") or base.form_field_1_label).strip()[:28],
+        form_field_1_value=str(sb.get("form_field_1_value") or base.form_field_1_value).strip()[:42],
+        form_field_2_label=str(sb.get("form_field_2_label") or base.form_field_2_label).strip()[:28],
+        form_field_2_value=str(sb.get("form_field_2_value") or base.form_field_2_value).strip()[:42],
+        form_cta=str(sb.get("form_cta") or base.form_cta).strip()[:22],
+        instant_output_badge=str(sb.get("instant_output_badge") or base.instant_output_badge).strip()[:26],
+        instant_output_text=str(sb.get("instant_output_text") or base.instant_output_text).strip()[:58],
+        beam_tokens=beams,
+        contour_claims=claims,
+        demo_window_title=str(sb.get("demo_window_title") or base.demo_window_title).strip()[:44],
+        demo_rows=rows,
+        spotlight_title=str(sb.get("spotlight_title") or base.spotlight_title).strip()[:36],
+        spotlight_sub=str(sb.get("spotlight_sub") or base.spotlight_sub).strip()[:64],
+        bridge_left=str(sb.get("bridge_left") or base.bridge_left).strip()[:16],
+        bridge_right=str(sb.get("bridge_right") or base.bridge_right).strip()[:16],
+        code_horizon_lines=code_lines,
+        outro_positioning=str(sb.get("outro_positioning") or base.outro_positioning).strip()[:42],
+        arc_id=_pick_valid(str(data.get("arc_id") or sb.get("arc_id") or ""), VALID_ARCS, base.arc_id),
+        lighting_id=_pick_valid(str(data.get("lighting_id") or sb.get("lighting_id") or ""), VALID_LIGHTING, base.lighting_id),
+        texture_id=_pick_valid(str(data.get("texture_id") or sb.get("texture_id") or ""), VALID_TEXTURES, base.texture_id),
+        audio_mood=_pick_valid(str(data.get("audio_mood") or sb.get("audio_mood") or ""), VALID_AUDIO_MOODS, base.audio_mood),
+        orb_style=_pick_valid(str(data.get("orb_style") or sb.get("orb_style") or ""), VALID_ORB_STYLES, base.orb_style),
+    )
+
+
 def get_blueprint(
     slug: str,
     custom_name: str = "",
     custom_claim: str = "",
     custom_outro: str = "",
+    arc_id: str = "",
+    lighting_id: str = "",
+    texture_id: str = "",
+    audio_mood: str = "",
+    orb_style: str = "",
 ) -> CinemaBlueprint:
     """Returns a curated preset or synthesizes a clean blueprint for any of PursTech's 74+ tools."""
     key = sanitize_slug(slug)
     if key in PRESETS:
         bp = PRESETS[key]
-        if not (custom_name or custom_claim or custom_outro):
-            return bp
         claims = list(bp.contour_claims)
         if custom_claim:
             parts = custom_claim.strip().split(None, 1)
@@ -258,6 +380,11 @@ def get_blueprint(
                 "tool_name": custom_name or bp.tool_name,
                 "contour_claims": claims,
                 "outro_positioning": custom_outro or bp.outro_positioning,
+                "arc_id": _pick_valid(arc_id, VALID_ARCS, bp.arc_id),
+                "lighting_id": _pick_valid(lighting_id, VALID_LIGHTING, bp.lighting_id),
+                "texture_id": _pick_valid(texture_id, VALID_TEXTURES, bp.texture_id),
+                "audio_mood": _pick_valid(audio_mood, VALID_AUDIO_MOODS, bp.audio_mood),
+                "orb_style": _pick_valid(orb_style, VALID_ORB_STYLES, bp.orb_style),
             }
         )
 
@@ -271,10 +398,13 @@ def get_blueprint(
         parts = custom_claim.strip().split(None, 1)
         claims[0] = (parts[0], parts[1] if len(parts) > 1 else "speed")
 
+    # Deterministic anti-repetition seed from slug hash so even un-directed dynamic tools vary
+    h = sum(ord(c) for c in key)
     return CinemaBlueprint(
         slug=key,
         tool_name=pretty,
         url_display=f"purstech.com/tools/{key}",
+        hook_eyebrow=f"Run {pretty[:20]} locally.",
         grid_tiles=[
             ("table", "Image to Excel"),
             ("img", "BG Remover"),
@@ -312,4 +442,9 @@ def get_blueprint(
             "exportCleanOutput(out, { instant: true });",
         ],
         outro_positioning=custom_outro or "74+ Browser Tools for Builders",
+        arc_id=_pick_valid(arc_id, VALID_ARCS, VALID_ARCS[h % len(VALID_ARCS)]),
+        lighting_id=_pick_valid(lighting_id, VALID_LIGHTING, VALID_LIGHTING[(h // 3) % len(VALID_LIGHTING)]),
+        texture_id=_pick_valid(texture_id, VALID_TEXTURES, VALID_TEXTURES[(h // 7) % len(VALID_TEXTURES)]),
+        audio_mood=_pick_valid(audio_mood, VALID_AUDIO_MOODS, VALID_AUDIO_MOODS[(h // 5) % len(VALID_AUDIO_MOODS)]),
+        orb_style=_pick_valid(orb_style, VALID_ORB_STYLES, VALID_ORB_STYLES[(h // 11) % len(VALID_ORB_STYLES)]),
     )
