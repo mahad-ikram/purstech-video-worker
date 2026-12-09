@@ -179,7 +179,7 @@ def generate_gemini_storyboard_cli(slug: str = "") -> CinemaBlueprint:
         f"texture_id (one of {list(VALID_TEXTURES)}), audio_mood (one of {list(VALID_AUDIO_MOODS)}), "
         f"orb_style (one of {list(VALID_ORB_STYLES)})."
     )
-    endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={urllib.parse.quote(api_key)}"
+    endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key={urllib.parse.quote(api_key)}"
     body = {
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {"responseMimeType": "application/json", "temperature": 0.7},
