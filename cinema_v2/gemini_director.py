@@ -35,12 +35,14 @@ def _sb_headers() -> tuple[str, dict[str, str]]:
     key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
     if not url or not key:
         return "", {}
-    return url, {
+    hdrs = {
         "apikey": key,
-        "Authorization": f"Bearer {key}",
         "Content-Type": "application/json",
         "Prefer": "return=representation",
     }
+    if not (key.startswith("sb_secret_") or key.startswith("sb_publishable_")):
+        hdrs["Authorization"] = f"Bearer {key}"
+    return url, hdrs
 
 
 def _sb_req(method: str, path: str, payload: Any = None) -> Any:
@@ -90,7 +92,7 @@ def claim_due_smart_window_storyboards(limit: int = 2) -> list[dict[str, Any]]:
     try:
         due = _sb_req(
             "GET",
-            f"cinema_storyboards?status=eq.pending_review&auto_approve_at=lte.{q_now}&order=auto_approve_at.asc&limit={limit}",
+            f"cinema_storyboards?status=eq.pending_review&auto_approve_at=lte.{q_now}&or=(youtube_template.eq.cinema_v2,linkedin_template.eq.cinema_v2)&order=auto_approve_at.asc&limit={limit}",
         )
     except Exception as e:
         print(f"[WARN] Failed querying due storyboards: {e}", flush=True)

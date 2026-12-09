@@ -79,8 +79,9 @@ def _apply_cli_overrides(bp: CinemaBlueprint, args: argparse.Namespace) -> Cinem
         updates["audio_mood"] = args.audio_mood.strip()
     if args.orb_style.strip() in VALID_ORB_STYLES:
         updates["orb_style"] = args.orb_style.strip()
-    if args.voice.strip() in VALID_VOICES:
-        updates["voice_id"] = args.voice.strip()
+    v_lookup = {v.lower(): v for v in VALID_VOICES}
+    if args.voice.strip().lower() in v_lookup:
+        updates["voice_id"] = v_lookup[args.voice.strip().lower()]
     return replace(bp, **updates) if updates else bp
 
 
@@ -207,21 +208,27 @@ def main() -> int:
         if not claimed:
             print("[AUTOPILOT] No expired Smart Window storyboards due right now. Exiting cleanly.")
             return 0
+        failures = 0
         for row in claimed:
             sid = str(row["id"])
-            bp = from_storyboard_dict(row)
-            derived: list[str] = []
-            if row.get("youtube_template") == "cinema_v2":
-                derived.append("9x16")
-            if row.get("linkedin_template") == "cinema_v2":
-                derived.append("1x1")
-            if derived:
-                req = derived
-            else:
-                raw_ratios = str(row.get("ratios") or "9x16,1x1")
-                req = [r.strip() for r in raw_ratios.split(",") if r.strip() in RATIOS] or ["9x16"]
-            _execute_render_job(bp, req, args.out, args.work, args.dur, args.drive, storyboard_id=sid)
-        return 0
+            try:
+                bp = from_storyboard_dict(row)
+                derived: list[str] = []
+                if row.get("youtube_template") == "cinema_v2":
+                    derived.append("9x16")
+                if row.get("linkedin_template") == "cinema_v2":
+                    derived.append("1x1")
+                if derived:
+                    req = derived
+                else:
+                    raw_ratios = str(row.get("ratios") or "9x16,1x1")
+                    req = [r.strip() for r in raw_ratios.split(",") if r.strip() in RATIOS] or ["9x16"]
+                _execute_render_job(bp, req, args.out, args.work, args.dur, args.drive, storyboard_id=sid)
+            except Exception as exc:
+                failures += 1
+                update_storyboard_status(sid, "failed")
+                print(f"[AUTOPILOT ERROR] Storyboard {sid} failed: {exc}", flush=True)
+        return 1 if failures else 0
 
     sid = args.storyboard_id.strip()
     if sid:

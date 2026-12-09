@@ -175,10 +175,10 @@ def _synthesize_voiceover_mono(
 
         cmd = [
             sys.executable, "-m", "edge_tts",
-            "--voice", voice_id,
-            "--rate", "+6%",
-            "--text", clean,
-            "--write-media", mp3_path,
+            f"--voice={voice_id}",
+            "--rate=+6%",
+            f"--text={clean}",
+            f"--write-media={mp3_path}",
         ]
         ok_tts = False
         last_err = ""

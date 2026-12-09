@@ -285,6 +285,7 @@ PRESETS: dict[str, CinemaBlueprint] = {
 def sanitize_slug(raw: str) -> str:
     """Normalizes any user-supplied tool slug into a safe lowercase filename/URL slug."""
     cleaned = (raw or "purstech-suite").strip().lower()
+    cleaned = re.sub(r"^https?://[^/]+", "", cleaned)
     cleaned = re.sub(r"^/?tools/", "", cleaned)
     cleaned = re.sub(r"[^a-z0-9-]+", "-", cleaned).strip("-")
     return cleaned or "purstech-suite"
@@ -292,7 +293,8 @@ def sanitize_slug(raw: str) -> str:
 
 def _pick_valid(val: str, valid: tuple[str, ...], fallback: str) -> str:
     v = (val or "").strip().lower()
-    return v if v in valid else fallback
+    lookup = {item.lower(): item for item in valid}
+    return lookup.get(v, fallback)
 
 
 def from_storyboard_dict(data: dict[str, Any], fallback_slug: str = "purstech-suite") -> CinemaBlueprint:
@@ -370,7 +372,7 @@ def from_storyboard_dict(data: dict[str, Any], fallback_slug: str = "purstech-su
         audio_mood=_pick_valid(str(data.get("audio_mood") or sb.get("audio_mood") or ""), VALID_AUDIO_MOODS, base.audio_mood),
         orb_style=_pick_valid(str(data.get("orb_style") or sb.get("orb_style") or ""), VALID_ORB_STYLES, base.orb_style),
         voice_id=_pick_valid(str(sb.get("voice_id") or data.get("voice_id") or ""), VALID_VOICES, base.voice_id),
-        voiceover_script=str(sb.get("voiceover_script") or data.get("voiceover_script") or "").strip()[:600],
+        voiceover_script=str(sb.get("voiceover_script") or data.get("voiceover_script") or base.voiceover_script or "").strip()[:600],
     )
 
 
@@ -428,13 +430,13 @@ def get_blueprint(
         slug=key,
         tool_name=pretty,
         url_display=f"purstech.com/tools/{key}",
-        hook_eyebrow=f"Run {pretty[:20]} locally.",
+        hook_eyebrow=f"Run {_smart_trim(pretty, 20)} locally.",
         grid_tiles=[
             ("table", "Image to Excel"),
             ("img", "BG Remover"),
             ("code", "CSS Studio"),
             ("lock", "EXIF Strip"),
-            ("spark", pretty[:16]),
+            ("spark", _smart_trim(pretty, 22)),
             ("pdf", "PDF Suite"),
             ("json", "JSON → XLS"),
             ("clock", "Time Zones"),
@@ -445,7 +447,7 @@ def get_blueprint(
         form_field_1_value="100% Client-Side Browser Engine",
         form_field_2_label="Privacy Guarantee",
         form_field_2_value="Zero Server Uploads · No Sign-Up",
-        form_cta=f"Launch {pretty[:14]}",
+        form_cta=f"Launch {_smart_trim(pretty, 14)}",
         instant_output_badge="LOCAL · INSTANT",
         instant_output_text=f"{pretty} completed in milliseconds on your device.",
         beam_tokens=["CLIENT-SIDE", "NO LOGIN", "100% FREE"],

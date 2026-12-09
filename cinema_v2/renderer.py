@@ -96,7 +96,7 @@ def _e(s: str) -> str:
 def _highlight_code_line(raw: str) -> str:
     """Safe 3-tone syntax highlight (violet keywords, cyan strings, crisp white code)."""
     esc = _e(raw)
-    esc = re.sub(r"(&#x27;[^&]*&#x27;)", r'<span class="ck-str">\1</span>', esc)
+    esc = re.sub(r"(&#x27;[^&]*&#x27;|&quot;[^&]*&quot;)", r'<span class="ck-str">\1</span>', esc)
     esc = re.sub(
         r"\b(const|await|import|from|return|async|true|false|assert)\b",
         r'<span class="ck-kw">\1</span>',

@@ -81,7 +81,9 @@ jobs:
           if not url or not key:
               with open(out, "a") as f: f.write("should_run=false\n")
               raise SystemExit(0)
-          hdrs = {"apikey": key, "Authorization": f"Bearer {key}"}
+          hdrs = {"apikey": key}
+          if not (key.startswith("sb_secret_") or key.startswith("sb_publishable_")):
+              hdrs["Authorization"] = f"Bearer {key}"
           def get(path):
               req = urllib.request.Request(f"{url}/rest/v1/{path}", headers=hdrs)
               with urllib.request.urlopen(req, timeout=15) as r:
@@ -93,7 +95,7 @@ jobs:
                   with open(out, "a") as f: f.write("should_run=false\n")
                   raise SystemExit(0)
               now_q = urllib.parse.quote(dt.datetime.now(dt.timezone.utc).isoformat(), safe="")
-              due = get(f"cinema_storyboards?status=eq.pending_review&auto_approve_at=lte.{now_q}&select=id&limit=1")
+              due = get(f"cinema_storyboards?status=eq.pending_review&auto_approve_at=lte.{now_q}&or=(youtube_template.eq.cinema_v2,linkedin_template.eq.cinema_v2)&select=id&limit=1")
               should = "true" if (isinstance(due, list) and len(due) > 0) else "false"
               print(f"[PRECHECK] Due Smart Window storyboards found: {should}")
               with open(out, "a") as f: f.write(f"should_run={should}\n")
@@ -150,7 +152,7 @@ jobs:
           fi
 
           RAW_ID="${INPUT_SLUG:-purstech-suite}"
-          SAFE_SLUG="$(printf '%s' "$RAW_ID" | tr '[:upper:]' '[:lower:]' | sed -E 's|^/?tools/||; s/[^a-z0-9-]+/-/g; s/^-+|-+$//g')"
+          SAFE_SLUG="$(printf '%s' "$RAW_ID" | tr '[:upper:]' '[:lower:]' | sed -E 's|^https?://[^/]+||; s|^/?tools/||; s/[^a-z0-9-]+/-/g; s/^-+|-+$//g')"
           echo "SAFE_SLUG=${SAFE_SLUG:-cinema-v2}" >> "$GITHUB_ENV"
 
           ARGS=(--ratios "${INPUT_RATIOS:-9x16}")
