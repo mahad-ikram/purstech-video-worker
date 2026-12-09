@@ -49,8 +49,8 @@ jobs:
           sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
           sudo apt-get install -y -qq fonts-inter || true
           mkdir -p "$HOME/.local/share/fonts"
-          curl -sSL -o "$HOME/.local/share/fonts/Inter-Regular.ttf" \
-            "https://github.com/google/fonts/raw/main/ofl/inter/Inter%5Bopsz%2Cwght%5D.ttf" || true
+          curl -fsSL -o "$HOME/.local/share/fonts/Inter-Regular.ttf" \
+            "https://github.com/google/fonts/raw/main/ofl/inter/Inter%5Bopsz%2Cwght%5D.ttf" || rm -f "$HOME/.local/share/fonts/Inter-Regular.ttf"
           fc-cache -f
 
       - name: Install Python Deps & Playwright Chromium

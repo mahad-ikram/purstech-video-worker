@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """
 PursTech Cinema Engine v2 — Deterministic 8-Scene Obsidian Motion Renderer
-Renders ElevenLabs-grade dark-obsidian UI motion graphics frame-by-frame via
-Playwright Chromium -> FFmpeg H.264 (CRF 17) + 48kHz Studio AAC audio.
-Zero CSS keyframe drift: every transform, opacity, blur, conic rotation, and
-camera zoom is driven mathematically by STEP(t_ms).
+Authentic PursTech Brand Edition:
+  - Official PursTech palette: Obsidian Indigo (#080718), Royal Violet (#7C3AED / #7991F6),
+    and Electric Cyan (#23CFEE / #38BEF5) volumetric lighting & brand gradients.
+  - Authentic PursTech medallion logo lockup (white 'Purs' + cyan-to-violet gradient 'Tech'
+    + signature glowing gradient underline bar) in Scene 3 & Scene 8.
+  - Liquid-glass volumetric 3D brand orb (soft blurred conic core + glass specular dome).
 """
 
 from __future__ import annotations
@@ -57,7 +59,7 @@ def _run_ffmpeg(cmd: list[str], label: str) -> None:
 
 
 def build_cinema_html(bp: CinemaBlueprint, w: int, h: int) -> str:
-    """Builds the self-contained obsidian HTML5 motion canvas scaled cleanly for any ratio."""
+    """Builds the self-contained PursTech-branded obsidian HTML5 motion canvas."""
     u = min(w, h) / 1080.0
     is_wide = w > h
 
@@ -99,9 +101,14 @@ def build_cinema_html(bp: CinemaBlueprint, w: int, h: int) -> str:
     css = f"""
 :root {{
   --u: {u:.4f}px;
-  --cyan: #38BDF8;
-  --cyan-bright: #67E8F9;
-  --void: #020408;
+  --void: #070614;
+  --indigo-deep: #1A1344;
+  --violet: #7C3AED;
+  --periwinkle: #7991F6;
+  --sky: #38BEF5;
+  --cyan: #23CFEE;
+  --brand-grad: linear-gradient(90deg, #23CFEE 0%, #38BEF5 50%, #7991F6 100%);
+  --cta-grad: linear-gradient(90deg, #7C3AED 0%, #4F46E5 32%, #38BEF5 74%, #23CFEE 100%);
 }}
 * {{ margin: 0; padding: 0; box-sizing: border-box; }}
 html, body {{
@@ -111,18 +118,37 @@ html, body {{
   -webkit-font-smoothing: antialiased;
 }}
 
-/* Atmospheric obsidian top-down volumetric light cone + micro architectural dot grid */
+/* Authentic PursTech obsidian-indigo dual volumetric lighting (Violet top-left + Cyan bottom-right) */
 .atmo {{
   position: absolute; inset: 0; pointer-events: none;
   background:
-    radial-gradient(ellipse 68% 42% at 50% -6%, rgba(56, 189, 248, 0.25) 0%, rgba(14, 165, 233, 0.08) 42%, rgba(2, 4, 8, 0) 74%),
-    radial-gradient(ellipse 52% 36% at 50% 108%, rgba(14, 116, 144, 0.14) 0%, rgba(2, 4, 8, 0) 70%),
-    radial-gradient(rgba(148, 163, 184, 0.07) 1px, transparent 1px);
+    radial-gradient(ellipse 68% 44% at 24% 8%, rgba(124, 58, 237, 0.28) 0%, rgba(79, 70, 229, 0.10) 42%, rgba(7, 6, 20, 0) 74%),
+    radial-gradient(ellipse 64% 44% at 80% 92%, rgba(35, 207, 238, 0.22) 0%, rgba(6, 182, 212, 0.08) 44%, rgba(7, 6, 20, 0) 72%),
+    radial-gradient(rgba(148, 163, 184, 0.065) 1px, transparent 1px);
   background-size: 100% 100%, 100% 100%, calc(36 * var(--u)) calc(36 * var(--u));
 }}
 .vignette {{
   position: absolute; inset: 0; pointer-events: none; z-index: 30;
-  background: radial-gradient(circle at 50% 50%, transparent 56%, rgba(0, 0, 0, 0.72) 100%);
+  background: radial-gradient(circle at 50% 50%, transparent 56%, rgba(3, 2, 10, 0.72) 100%);
+}}
+
+/* Subtle quiet-luxury top brand pill (matches official PursTech video framing) */
+.top-pill {{
+  position: absolute; top: calc({74 if not is_wide else 42} * var(--u)); left: 50%;
+  transform: translateX(-50%); z-index: 25;
+  padding: calc(11 * var(--u)) calc(26 * var(--u));
+  border-radius: 999px;
+  background: rgba(15, 13, 36, 0.72);
+  border: 1px solid rgba(121, 145, 246, 0.28);
+  box-shadow: 0 0 calc(24 * var(--u)) rgba(124, 58, 237, 0.18);
+  display: flex; align-items: center; gap: calc(10 * var(--u));
+  font-size: calc(16 * var(--u)); font-weight: 600; letter-spacing: 0.11em;
+  color: rgba(226, 232, 240, 0.84); text-transform: uppercase;
+  white-space: nowrap; opacity: 0;
+}}
+.top-dot {{
+  width: calc(8 * var(--u)); height: calc(8 * var(--u)); border-radius: 50%;
+  background: var(--cyan); box-shadow: 0 0 calc(10 * var(--u)) var(--cyan);
 }}
 
 /* Scene containers */
@@ -130,6 +156,21 @@ html, body {{
   position: absolute; inset: 0;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   opacity: 0; pointer-events: none; will-change: transform, opacity, filter;
+}}
+
+/* Official PursTech Wordmark + Signature Gradient Underline Bar */
+.pt-word {{
+  font-weight: 800; letter-spacing: -0.03em; color: #FFFFFF; line-height: 1.05;
+}}
+.pt-word .pt-tech {{
+  background: var(--brand-grad);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}}
+.pt-bar {{
+  margin: calc(14 * var(--u)) auto 0;
+  height: calc(5 * var(--u)); border-radius: 999px;
+  background: var(--brand-grad);
+  box-shadow: 0 0 calc(18 * var(--u)) rgba(35, 207, 238, 0.55);
 }}
 
 /* ── SCENE 1: 3x3 Obsidian Glass Category Grid + Z-Zoom ── */
@@ -142,17 +183,18 @@ html, body {{
 .g-tile {{
   height: calc(170 * var(--u));
   border-radius: calc(20 * var(--u));
-  background: rgba(8, 13, 22, 0.78);
-  border: 1px solid rgba(148, 163, 184, 0.12);
+  background: rgba(14, 13, 32, 0.78);
+  border: 1px solid rgba(121, 145, 246, 0.14);
   display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: calc(14 * var(--u)); color: rgba(148, 163, 184, 0.45);
+  gap: calc(14 * var(--u)); color: rgba(148, 163, 184, 0.50);
 }}
 .g-tile.hero-tile {{
-  background: linear-gradient(180deg, rgba(14, 34, 52, 0.88), rgba(6, 14, 26, 0.94));
-  border: 1.5px solid rgba(56, 189, 248, 0.82);
-  color: #F8FAFC;
+  background: linear-gradient(145deg, rgba(42, 26, 94, 0.88), rgba(10, 26, 48, 0.94));
+  border: 1.5px solid rgba(56, 190, 245, 0.85);
+  color: #FFFFFF;
   box-shadow:
-    0 0 calc(46 * var(--u)) rgba(56, 189, 248, 0.30),
+    0 0 calc(46 * var(--u)) rgba(56, 190, 245, 0.28),
+    0 0 calc(24 * var(--u)) rgba(124, 58, 237, 0.24),
     inset 0 1px 0 rgba(186, 230, 253, 0.38);
 }}
 .g-ico {{ width: calc(34 * var(--u)); height: calc(34 * var(--u)); }}
@@ -163,187 +205,201 @@ html, body {{
 .form-card {{
   width: calc({840 if not is_wide else 900} * var(--u));
   border-radius: calc(26 * var(--u));
-  background: rgba(6, 11, 20, 0.94);
-  border: 1px solid rgba(56, 189, 248, 0.25);
+  background: rgba(11, 10, 28, 0.94);
+  border: 1px solid rgba(121, 145, 246, 0.28);
   padding: calc(44 * var(--u));
-  box-shadow: 0 calc(32 * var(--u)) calc(80 * var(--u)) rgba(0, 0, 0, 0.75);
+  box-shadow: 0 calc(32 * var(--u)) calc(80 * var(--u)) rgba(0, 0, 0, 0.78), 0 0 calc(40 * var(--u)) rgba(124, 58, 237, 0.12);
 }}
-.f-hdr {{ font-size: calc(28 * var(--u)); font-weight: 600; color: #E2E8F0; margin-bottom: calc(30 * var(--u)); letter-spacing: -0.02em; }}
-.f-lbl {{ font-size: calc(19 * var(--u)); color: #64748B; margin-bottom: calc(10 * var(--u)); font-weight: 500; }}
+.f-hdr {{ font-size: calc(28 * var(--u)); font-weight: 600; color: #F1F5F9; margin-bottom: calc(30 * var(--u)); letter-spacing: -0.02em; }}
+.f-lbl {{ font-size: calc(19 * var(--u)); color: #94A3B8; margin-bottom: calc(10 * var(--u)); font-weight: 500; }}
 .f-inp {{
   height: calc(68 * var(--u)); border-radius: calc(14 * var(--u));
-  background: rgba(2, 6, 14, 0.94); border: 1px solid rgba(148, 163, 184, 0.18);
+  background: rgba(6, 5, 18, 0.95); border: 1px solid rgba(121, 145, 246, 0.20);
   padding: 0 calc(22 * var(--u)); display: flex; align-items: center;
-  font-size: calc(22 * var(--u)); color: #F1F5F9; margin-bottom: calc(24 * var(--u));
+  font-size: calc(22 * var(--u)); color: #F8FAFC; margin-bottom: calc(24 * var(--u));
   font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }}
-.f-inp.active {{ border-color: rgba(56, 189, 248, 0.78); box-shadow: 0 0 calc(22 * var(--u)) rgba(56, 189, 248, 0.22); }}
+.f-inp.active {{
+  border-color: rgba(35, 207, 238, 0.82);
+  box-shadow: 0 0 calc(22 * var(--u)) rgba(35, 207, 238, 0.22), 0 0 calc(10 * var(--u)) rgba(124, 58, 237, 0.18);
+}}
 .f-caret {{
   display: inline-block; width: calc(2.5 * var(--u)); height: calc(26 * var(--u));
-  background: var(--cyan-bright); margin-left: calc(4 * var(--u));
-  box-shadow: 0 0 calc(10 * var(--u)) var(--cyan-bright);
+  background: var(--cyan); margin-left: calc(4 * var(--u));
+  box-shadow: 0 0 calc(10 * var(--u)) var(--cyan);
   opacity: 0; flex-shrink: 0;
 }}
 .f-foot {{ display: flex; justify-content: flex-end; margin-top: calc(10 * var(--u)); }}
 .f-btn {{
-  padding: calc(16 * var(--u)) calc(32 * var(--u)); border-radius: calc(14 * var(--u));
-  background: linear-gradient(180deg, rgba(14, 116, 144, 0.88), rgba(8, 47, 73, 0.96));
-  border: 1.5px solid rgba(103, 232, 249, 0.78);
-  color: #FFFFFF; font-size: calc(23 * var(--u)); font-weight: 600;
-  box-shadow: 0 0 calc(28 * var(--u)) rgba(56, 189, 248, 0.30);
+  padding: calc(16 * var(--u)) calc(34 * var(--u)); border-radius: calc(14 * var(--u));
+  background: var(--cta-grad);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  color: #FFFFFF; font-size: calc(23 * var(--u)); font-weight: 700;
+  box-shadow: 0 0 calc(30 * var(--u)) rgba(56, 190, 245, 0.34), 0 0 calc(18 * var(--u)) rgba(124, 58, 237, 0.28);
 }}
 .res-pop {{
   margin-top: calc(26 * var(--u)); padding: calc(26 * var(--u)) calc(30 * var(--u));
   border-radius: calc(20 * var(--u));
-  background: linear-gradient(135deg, rgba(12, 42, 64, 0.88), rgba(4, 14, 24, 0.94));
-  border: 1px solid rgba(103, 232, 249, 0.58);
+  background: linear-gradient(135deg, rgba(31, 23, 81, 0.88), rgba(8, 28, 48, 0.94));
+  border: 1px solid rgba(56, 190, 245, 0.55);
   display: flex; align-items: center; gap: calc(20 * var(--u));
   opacity: 0;
 }}
-.res-badge {{ font-size: calc(17 * var(--u)); font-weight: 700; letter-spacing: 0.08em; color: var(--cyan-bright); text-transform: uppercase; }}
+.res-badge {{ font-size: calc(17 * var(--u)); font-weight: 700; letter-spacing: 0.08em; color: var(--cyan); text-transform: uppercase; }}
 .res-txt {{ font-size: calc(22 * var(--u)); color: #E2E8F0; margin-top: calc(4 * var(--u)); }}
 
-/* ── SCENE 3: Signature Metallic Conic Orb Reveal ── */
+/* ── SCENE 3: Liquid-Glass Volumetric 3D Brand Orb + Official PursTech Lockup ── */
 .orb-halo {{
-  position: absolute; width: calc(520 * var(--u)); height: calc(520 * var(--u));
+  position: absolute; width: calc(560 * var(--u)); height: calc(560 * var(--u));
   border-radius: 50%; pointer-events: none;
-  background: radial-gradient(circle, rgba(56, 189, 248, 0.24) 0%, rgba(14, 165, 233, 0.06) 46%, transparent 72%);
+  background: radial-gradient(circle, rgba(124, 58, 237, 0.28) 0%, rgba(35, 207, 238, 0.14) 44%, transparent 72%);
 }}
 .orb-shell {{
   position: relative;
   width: calc(300 * var(--u)); height: calc(300 * var(--u));
   border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #261B66 0%, #0D0B24 62%, #05040E 100%);
   box-shadow:
-    0 0 calc(95 * var(--u)) rgba(56, 189, 248, 0.36),
-    inset 0 0 calc(32 * var(--u)) rgba(2, 6, 23, 0.85);
+    0 0 calc(95 * var(--u)) rgba(56, 190, 245, 0.34),
+    0 0 calc(65 * var(--u)) rgba(124, 58, 237, 0.30),
+    inset 0 0 calc(38 * var(--u)) rgba(5, 4, 16, 0.88);
   overflow: hidden;
 }}
 .orb-conic {{
-  position: absolute; inset: -15%;
+  position: absolute; inset: -24%;
+  filter: blur(calc(20 * var(--u)));
+  opacity: 0.92;
   background: conic-gradient(
     from 0deg,
-    #020617 0deg,
-    #0EA5E9 48deg,
-    #67E8F9 78deg,
-    #030712 135deg,
-    #1D4ED8 195deg,
-    #38BDF8 245deg,
-    #020617 315deg,
-    #020617 360deg
+    #080718 0deg,
+    #7C3AED 55deg,
+    #7991F6 105deg,
+    #080718 165deg,
+    #23CFEE 235deg,
+    #38BEF5 280deg,
+    #080718 345deg,
+    #080718 360deg
   );
 }}
-.orb-rim {{
+.orb-glass {{
   position: absolute; inset: 0; border-radius: 50%;
-  border: 2px solid rgba(186, 230, 253, 0.58);
-  box-shadow:
-    inset 0 0 calc(24 * var(--u)) rgba(2, 6, 23, 0.72),
-    inset calc(-14 * var(--u)) calc(-14 * var(--u)) calc(28 * var(--u)) rgba(103, 232, 249, 0.16);
+  background:
+    radial-gradient(circle at 32% 24%, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.04) 28%, transparent 52%),
+    radial-gradient(circle at 50% 54%, rgba(8, 7, 24, 0.35) 0%, rgba(8, 7, 24, 0.72) 82%);
+  border: 2px solid rgba(165, 216, 255, 0.52);
+  box-shadow: inset calc(-16 * var(--u)) calc(-16 * var(--u)) calc(34 * var(--u)) rgba(35, 207, 238, 0.22);
 }}
 .mini-orb {{
   width: calc(48 * var(--u)); height: calc(48 * var(--u)); border-radius: 50%; flex-shrink: 0;
-  background: conic-gradient(from 40deg, #020617, #0EA5E9, #67E8F9, #020617, #38BDF8, #020617);
-  border: 1px solid rgba(186, 230, 253, 0.55);
-  box-shadow: 0 0 calc(20 * var(--u)) rgba(56, 189, 248, 0.45);
+  background: radial-gradient(circle at 30% 28%, #67E8F9 0%, #38BEF5 35%, #7C3AED 75%, #120E36 100%);
+  border: 1.5px solid rgba(186, 230, 253, 0.55);
+  box-shadow: 0 0 calc(20 * var(--u)) rgba(56, 190, 245, 0.45);
 }}
-.brand-word {{
-  position: relative; margin-top: calc(46 * var(--u));
-  font-size: calc(68 * var(--u)); font-weight: 700; letter-spacing: -0.03em; color: #FFFFFF;
-  opacity: 0;
+.s3-lockup {{
+  position: relative; margin-top: calc(44 * var(--u)); text-align: center; opacity: 0;
 }}
-.brand-word span {{ color: var(--cyan); }}
+.s3-lockup .pt-word {{ font-size: calc(68 * var(--u)); }}
+.s3-lockup .pt-bar {{ width: calc(150 * var(--u)); }}
 
-/* ── SCENE 4: Glowing Cyan Horizontal Light-Beam Ribbon ── */
+/* ── SCENE 4: Volumetric Brand Light-Beam Ribbon (Cyan -> Violet) ── */
 .beam-bar {{
-  position: relative; width: 100%; height: calc(170 * var(--u)); overflow: hidden;
+  position: relative; width: 100%; height: calc(210 * var(--u)); overflow: hidden;
   display: flex; align-items: center; justify-content: center;
-  background: linear-gradient(180deg, rgba(14,165,233,0) 0%, rgba(14,165,233,0.42) 32%, rgba(56,189,248,0.88) 50%, rgba(14,165,233,0.42) 68%, rgba(14,165,233,0) 100%);
-  box-shadow: 0 0 calc(90 * var(--u)) rgba(56, 189, 248, 0.45);
+  background:
+    linear-gradient(180deg, rgba(7,6,20,0) 0%, rgba(124,58,237,0.34) 26%, rgba(56,190,245,0.82) 50%, rgba(35,207,238,0.34) 74%, rgba(7,6,20,0) 100%);
+  box-shadow: 0 0 calc(95 * var(--u)) rgba(56, 190, 245, 0.36);
 }}
 .beam-flare {{
-  position: absolute; top: 0; bottom: 0; width: calc(360 * var(--u)); pointer-events: none;
-  background: radial-gradient(ellipse at center, rgba(224, 242, 254, 0.65) 0%, rgba(103, 232, 249, 0.18) 45%, transparent 72%);
+  position: absolute; top: 0; bottom: 0; width: calc(380 * var(--u)); pointer-events: none;
+  background: radial-gradient(ellipse at center, rgba(224, 242, 254, 0.62) 0%, rgba(121, 145, 246, 0.22) 45%, transparent 72%);
 }}
 .beam-line-top, .beam-line-bot {{
   position: absolute; left: 0; right: 0; height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(186,230,253,0.88), transparent);
+  background: linear-gradient(90deg, transparent, rgba(121,145,246,0.75), rgba(35,207,238,0.90), transparent);
 }}
-.beam-line-top {{ top: calc(28 * var(--u)); }}
-.beam-line-bot {{ bottom: calc(28 * var(--u)); }}
+.beam-line-top {{ top: calc(42 * var(--u)); }}
+.beam-line-bot {{ bottom: calc(42 * var(--u)); }}
 .beam-txt {{
   position: relative; z-index: 2;
-  font-size: calc(74 * var(--u)); font-weight: 700; letter-spacing: 0.06em;
-  color: #FFFFFF; text-shadow: 0 0 calc(28 * var(--u)) rgba(255,255,255,0.65);
+  font-size: calc(74 * var(--u)); font-weight: 800; letter-spacing: 0.06em;
+  color: #FFFFFF; text-shadow: 0 0 calc(28 * var(--u)) rgba(255,255,255,0.60);
 }}
 
-/* ── SCENE 5: Concentric Contour Ripples + 2-Word Kinetic Claims ── */
+/* ── SCENE 5: Concentric Contour Ripples + 2-Word Brand-Gradient Claims ── */
 .contours {{ position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }}
 .c-ring {{
   position: absolute; border-radius: calc(90 * var(--u));
-  border: 1.5px solid rgba(56, 189, 248, 0.18);
-  background: radial-gradient(circle, rgba(14, 165, 233, 0.06), transparent 72%);
+  border: 1.5px solid rgba(121, 145, 246, 0.26);
+  background: radial-gradient(circle, rgba(124, 58, 237, 0.07), rgba(35, 207, 238, 0.03) 55%, transparent 75%);
+  box-shadow: 0 0 calc(28 * var(--u)) rgba(56, 190, 245, 0.08);
 }}
+.c-ring.alt {{ border-color: rgba(35, 207, 238, 0.28); }}
 .claim-txt {{
   position: relative; z-index: 5;
-  font-size: calc(82 * var(--u)); font-weight: 700; letter-spacing: -0.03em; color: #FFFFFF;
-  text-shadow: 0 0 calc(40 * var(--u)) rgba(56, 189, 248, 0.25);
+  font-size: calc(82 * var(--u)); font-weight: 800; letter-spacing: -0.03em; color: #FFFFFF;
+  text-shadow: 0 0 calc(40 * var(--u)) rgba(56, 190, 245, 0.22);
 }}
-.claim-accent {{ color: var(--cyan); }}
+.claim-accent {{
+  background: var(--brand-grad);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}}
 
 /* ── SCENE 6: Corner-Node Framed Live UI + Depth-of-Field Spotlight ── */
 .node-frame {{
   position: relative;
   width: calc({860 if not is_wide else 1040} * var(--u));
   padding: calc(40 * var(--u));
-  background: rgba(5, 10, 18, 0.90);
-  border: 1px solid rgba(56, 189, 248, 0.30);
+  background: rgba(11, 10, 28, 0.92);
+  border: 1px solid rgba(121, 145, 246, 0.34);
   border-radius: calc(14 * var(--u));
 }}
 .c-dot {{
   position: absolute; width: calc(10 * var(--u)); height: calc(10 * var(--u));
-  border-radius: 50%; background: var(--cyan-bright);
-  box-shadow: 0 0 calc(16 * var(--u)) var(--cyan-bright);
+  border-radius: 50%; background: var(--cyan);
+  box-shadow: 0 0 calc(16 * var(--u)) var(--cyan);
 }}
 .cd-tl {{ top: calc(-5 * var(--u)); left: calc(-5 * var(--u)); }}
-.cd-tr {{ top: calc(-5 * var(--u)); right: calc(-5 * var(--u)); }}
-.cd-bl {{ bottom: calc(-5 * var(--u)); left: calc(-5 * var(--u)); }}
+.cd-tr {{ top: calc(-5 * var(--u)); right: calc(-5 * var(--u)); background: var(--periwinkle); box-shadow: 0 0 calc(16 * var(--u)) var(--periwinkle); }}
+.cd-bl {{ bottom: calc(-5 * var(--u)); left: calc(-5 * var(--u)); background: var(--periwinkle); box-shadow: 0 0 calc(16 * var(--u)) var(--periwinkle); }}
 .cd-br {{ bottom: calc(-5 * var(--u)); right: calc(-5 * var(--u)); }}
 .nf-title {{ font-size: calc(22 * var(--u)); font-weight: 600; color: #94A3B8; margin-bottom: calc(24 * var(--u)); letter-spacing: 0.02em; }}
 .d-row {{
-  display: grid; grid-template-columns: 2fr 1fr 1fr; align-items: center;
+  display: grid; grid-template-columns: 2fr 1fr 1fr; align-items: center; gap: calc(16 * var(--u));
   padding: calc(20 * var(--u)) calc(22 * var(--u)); margin-bottom: calc(12 * var(--u));
   border-radius: calc(12 * var(--u));
-  background: rgba(15, 23, 42, 0.55); border: 1px solid rgba(148, 163, 184, 0.10);
+  background: rgba(24, 21, 56, 0.52); border: 1px solid rgba(121, 145, 246, 0.14);
   font-size: calc(23 * var(--u));
 }}
 .d-c1 {{ color: #F1F5F9; font-weight: 600; }}
-.d-c2 {{ color: #64748B; text-align: center; }}
-.d-c3 {{ color: var(--cyan-bright); font-weight: 700; text-align: right; }}
+.d-c2 {{ color: #94A3B8; text-align: center; }}
+.d-c3 {{ color: var(--cyan); font-weight: 700; text-align: right; }}
 .spot-card {{
   position: absolute; z-index: 12;
-  width: calc({740 if not is_wide else 800} * var(--u));
+  width: calc({760 if not is_wide else 820} * var(--u));
   padding: calc(34 * var(--u)) calc(38 * var(--u));
   border-radius: calc(24 * var(--u));
-  background: linear-gradient(135deg, rgba(10, 32, 52, 0.96), rgba(4, 12, 22, 0.98));
-  border: 1.5px solid rgba(103, 232, 249, 0.65);
-  box-shadow: 0 calc(30 * var(--u)) calc(90 * var(--u)) rgba(0, 0, 0, 0.85), 0 0 calc(45 * var(--u)) rgba(56, 189, 248, 0.24);
+  background: linear-gradient(135deg, rgba(31, 23, 81, 0.96), rgba(9, 24, 44, 0.98));
+  border: 1.5px solid rgba(56, 190, 245, 0.65);
+  box-shadow: 0 calc(30 * var(--u)) calc(90 * var(--u)) rgba(0, 0, 0, 0.85), 0 0 calc(45 * var(--u)) rgba(124, 58, 237, 0.24);
   display: flex; align-items: center; gap: calc(24 * var(--u));
   opacity: 0;
 }}
 .spot-t {{ font-size: calc(32 * var(--u)); font-weight: 700; color: #FFFFFF; letter-spacing: -0.02em; }}
-.spot-s {{ font-size: calc(22 * var(--u)); color: #94A3B8; margin-top: calc(6 * var(--u)); }}
+.spot-s {{ font-size: calc(22 * var(--u)); color: #CBD5E1; margin-top: calc(6 * var(--u)); }}
 
 /* ── SCENE 7: Dual-Node Energy Bridge + 3D Code Horizon ── */
 .bridge-row {{ display: flex; align-items: center; justify-content: center; gap: calc(28 * var(--u)); position: relative; }}
 .b-pill {{
   min-width: calc(290 * var(--u)); padding: calc(28 * var(--u)) calc(36 * var(--u));
   border-radius: calc(20 * var(--u)); text-align: center;
-  background: rgba(8, 16, 28, 0.92); border: 1.5px solid rgba(56, 189, 248, 0.45);
+  background: rgba(15, 13, 38, 0.94); border: 1.5px solid rgba(121, 145, 246, 0.55);
   font-size: calc(34 * var(--u)); font-weight: 700; color: #FFFFFF;
-  box-shadow: 0 0 calc(32 * var(--u)) rgba(56, 189, 248, 0.16);
+  box-shadow: 0 0 calc(34 * var(--u)) rgba(124, 58, 237, 0.20);
 }}
+.b-pill.right-pill {{ border-color: rgba(35, 207, 238, 0.65); box-shadow: 0 0 calc(34 * var(--u)) rgba(35, 207, 238, 0.22); }}
 .b-spark {{
-  position: absolute; width: calc(160 * var(--u)); height: calc(160 * var(--u));
-  border-radius: 50%; background: radial-gradient(circle, rgba(103,232,249,0.75), rgba(56,189,248,0) 70%);
+  position: absolute; width: calc(170 * var(--u)); height: calc(170 * var(--u));
+  border-radius: 50%; background: radial-gradient(circle, rgba(35,207,238,0.80), rgba(124,58,237,0.30) 45%, rgba(7,6,20,0) 72%);
   opacity: 0; pointer-events: none;
 }}
 .code-horizon {{
@@ -351,28 +407,50 @@ html, body {{
   perspective: calc(900 * var(--u)); opacity: 0;
 }}
 .ch-plane {{
-  width: calc({940 if not is_wide else 1300} * var(--u));
+  width: calc({960 if not is_wide else 1320} * var(--u));
   padding: calc(40 * var(--u)) calc(44 * var(--u));
-  border-top: 1px solid rgba(56, 189, 248, 0.55);
-  border-bottom: 1px solid rgba(56, 189, 248, 0.25);
-  background: linear-gradient(180deg, rgba(14, 165, 233, 0.14), rgba(2, 6, 14, 0.85));
-  transform: rotateX(28deg);
+  border-top: 1.5px solid rgba(56, 190, 245, 0.65);
+  border-bottom: 1px solid rgba(124, 58, 237, 0.40);
+  background: linear-gradient(180deg, rgba(42, 26, 94, 0.34), rgba(7, 6, 20, 0.90));
+  transform: rotateX(26deg);
   font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace;
-  font-size: calc({19 if not is_wide else 22} * var(--u)); line-height: 1.95; color: #7DD3FC;
+  font-size: calc({21 if not is_wide else 23} * var(--u)); line-height: 1.95; color: #BAE6FD;
 }}
 .ch-line {{ white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
 
-/* ── SCENE 8: Quiet Luxury Brand Lock ── */
-.outro-brand {{ font-size: calc(88 * var(--u)); font-weight: 700; letter-spacing: -0.035em; color: #FFFFFF; }}
-.outro-brand span {{ color: var(--cyan); }}
-.outro-pos {{ font-size: calc(30 * var(--u)); font-weight: 500; color: #94A3B8; margin-top: calc(16 * var(--u)); letter-spacing: -0.01em; opacity: 0; }}
-.outro-url {{ font-size: calc(24 * var(--u)); font-weight: 600; color: var(--cyan-bright); margin-top: calc(34 * var(--u)); letter-spacing: 0.04em; opacity: 0; }}
+/* ── SCENE 8: Official PursTech Medallion Brand Lock + Gradient URL Pill ── */
+.outro-medallion {{
+  width: calc(360 * var(--u)); height: calc(360 * var(--u));
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 38%, rgba(36, 26, 96, 0.95) 0%, rgba(12, 10, 32, 0.98) 72%);
+  border: 1.5px solid rgba(121, 145, 246, 0.32);
+  box-shadow:
+    0 0 calc(85 * var(--u)) rgba(124, 58, 237, 0.32),
+    0 0 calc(55 * var(--u)) rgba(35, 207, 238, 0.22);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+}}
+.outro-medallion .pt-word {{ font-size: calc(66 * var(--u)); }}
+.outro-medallion .pt-bar {{ width: calc(164 * var(--u)); }}
+.outro-pos {{
+  font-size: calc(28 * var(--u)); font-weight: 600; color: #CBD5E1;
+  margin-top: calc(34 * var(--u)); letter-spacing: 0.04em; text-transform: uppercase; opacity: 0;
+}}
+.outro-url-pill {{
+  margin-top: calc(28 * var(--u));
+  padding: calc(18 * var(--u)) calc(44 * var(--u));
+  border-radius: calc(18 * var(--u));
+  background: var(--brand-grad);
+  color: #060918; font-size: calc(24 * var(--u)); font-weight: 800; letter-spacing: -0.01em;
+  max-width: calc(960 * var(--u)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  box-shadow: 0 0 calc(36 * var(--u)) rgba(56, 190, 245, 0.38);
+  opacity: 0;
+}}
 
-/* ── Glowing Cyan Cursor ── */
+/* ── Glowing Brand Cursor ── */
 .cur {{
   position: absolute; width: calc(46 * var(--u)); height: calc(46 * var(--u));
   z-index: 40; pointer-events: none; opacity: 0;
-  filter: drop-shadow(0 0 calc(14 * var(--u)) rgba(56, 189, 248, 0.85));
+  filter: drop-shadow(0 0 calc(14 * var(--u)) rgba(35, 207, 238, 0.85));
 }}
 """
 
@@ -381,6 +459,7 @@ html, body {{
 <head><meta charset="utf-8"><style>{css}</style></head>
 <body>
   <div class="atmo"></div>
+  <div class="top-pill" id="tpill"><span class="top-dot"></span>PURSTECH.COM · 74+ FREE BROWSER TOOLS</div>
 
   <!-- SCENE 1: 3x3 Category Grid -> Z-Zoom -->
   <section class="sc" id="s1">
@@ -406,17 +485,20 @@ html, body {{
     </div>
   </section>
 
-  <!-- SCENE 3: Signature Conic Orb Reveal -->
+  <!-- SCENE 3: Liquid-Glass Volumetric Orb + Official PursTech Lockup -->
   <section class="sc" id="s3">
     <div class="orb-halo" id="ohalo"></div>
     <div class="orb-shell" id="oshell">
       <div class="orb-conic" id="oconic"></div>
-      <div class="orb-rim"></div>
+      <div class="orb-glass"></div>
     </div>
-    <div class="brand-word" id="s3brand">Purs<span>Tech</span></div>
+    <div class="s3-lockup" id="s3brand">
+      <div class="pt-word">Purs<span class="pt-tech">Tech</span></div>
+      <div class="pt-bar"></div>
+    </div>
   </section>
 
-  <!-- SCENE 4: Cyan Horizontal Light Beam -->
+  <!-- SCENE 4: Brand Light Beam -->
   <section class="sc" id="s4">
     <div class="beam-bar" id="bbar">
       <div class="beam-flare" id="bflare"></div>
@@ -430,9 +512,9 @@ html, body {{
   <section class="sc" id="s5">
     <div class="contours">
       <div class="c-ring" id="cr0" style="width:calc({int(360*ring_w_scale)}*var(--u));height:calc(360*var(--u));"></div>
-      <div class="c-ring" id="cr1" style="width:calc({int(540*ring_w_scale)}*var(--u));height:calc(540*var(--u));"></div>
+      <div class="c-ring alt" id="cr1" style="width:calc({int(540*ring_w_scale)}*var(--u));height:calc(540*var(--u));"></div>
       <div class="c-ring" id="cr2" style="width:calc({int(720*ring_w_scale)}*var(--u));height:calc(720*var(--u));"></div>
-      <div class="c-ring" id="cr3" style="width:calc({int(900*ring_w_scale)}*var(--u));height:calc(900*var(--u));"></div>
+      <div class="c-ring alt" id="cr3" style="width:calc({int(900*ring_w_scale)}*var(--u));height:calc(900*var(--u));"></div>
     </div>
     <div class="claim-txt" id="ctxt"><span id="ctxt-p"></span> <span class="claim-accent" id="ctxt-a"></span></div>
   </section>
@@ -459,23 +541,26 @@ html, body {{
     <div class="bridge-row" id="brow">
       <div class="b-pill" id="bpl">{_e(bp.bridge_left)}</div>
       <div class="b-spark" id="bspk"></div>
-      <div class="b-pill" id="bpr">{_e(bp.bridge_right)}</div>
+      <div class="b-pill right-pill" id="bpr">{_e(bp.bridge_right)}</div>
     </div>
     <div class="code-horizon" id="chzn">
       <div class="ch-plane" id="chplane">{code_lines_html}</div>
     </div>
   </section>
 
-  <!-- SCENE 8: Quiet Luxury Brand Lock -->
+  <!-- SCENE 8: Official PursTech Medallion Brand Lock + Gradient URL Pill -->
   <section class="sc" id="s8">
-    <div class="outro-brand" id="obrand">Purs<span>Tech</span></div>
+    <div class="outro-medallion" id="obrand">
+      <div class="pt-word">Purs<span class="pt-tech">Tech</span></div>
+      <div class="pt-bar"></div>
+    </div>
     <div class="outro-pos" id="opos">{_e(bp.outro_positioning)}</div>
-    <div class="outro-url" id="ourl">{_e(bp.url_display)}</div>
+    <div class="outro-url-pill" id="ourl">{_e(bp.url_display)}</div>
   </section>
 
-  <!-- Glowing Cyan Cursor -->
+  <!-- Glowing Brand Cursor -->
   <div class="cur" id="cur">
-    <svg viewBox="0 0 24 24" fill="#38BDF8" stroke="#E0F2FE" stroke-width="1.2">
+    <svg viewBox="0 0 24 24" fill="#23CFEE" stroke="#E0F2FE" stroke-width="1.2">
       <path d="M4 2l15 9-6.5 1.8L9.5 20z"/>
     </svg>
   </div>
@@ -520,6 +605,11 @@ STEP_JS = r"""(tMs) => {
   setScene('s1', o1); setScene('s2', o2); setScene('s3', o3); setScene('s4', o4);
   setScene('s5', o5); setScene('s6', o6); setScene('s7', o7); setScene('s8', o8);
 
+  // Subtle top brand pill anchors vertical composition on UI & outro scenes
+  const s1ZoomFade = 1 - easeInOutQuart((s - 1.72) / 0.85);
+  const pillOp = Math.max(o1 * s1ZoomFade, o2, o6, o8) * 0.88;
+  document.getElementById('tpill').style.opacity = pillOp.toFixed(3);
+
   const cur = document.getElementById('cur');
   cur.style.opacity = 0;
 
@@ -535,7 +625,6 @@ STEP_JS = r"""(tMs) => {
     hero.style.transform = `scale(${tilePress})`;
 
     if (s < 2.05) {
-      // Lock cursor target to screen center (gt4's exact geometric center) so scale transforms never cause jitter
       const tx = window.innerWidth * 0.525, ty = window.innerHeight * 0.52;
       const sx = window.innerWidth * 0.80, sy = window.innerHeight * 0.78;
       const mp = easeOutExpo((s - 0.30) / 1.15);
@@ -575,7 +664,7 @@ STEP_JS = r"""(tMs) => {
 
     if (s >= 4.45 && s < 5.50) {
       const rc = btn.getBoundingClientRect();
-      const tx = rc.left + rc.width * 0.52, ty = rc.top + rc.height * 0.55;
+      const tx = rc.left + rc.width * 0.50, ty = rc.top + rc.height * 0.50;
       const sx = window.innerWidth * 0.35, sy = window.innerHeight * 0.76;
       const mp = easeOutExpo((s - 4.45) / 0.55);
       cur.style.opacity = clamp((s - 4.45) / 0.15) * (1 - clamp((s - 5.25) / 0.20));
@@ -585,7 +674,7 @@ STEP_JS = r"""(tMs) => {
     }
   }
 
-  // ── SCENE 3: Spinning Conic Metallic Orb ──
+  // ── SCENE 3: Liquid-Glass Volumetric Orb + Official PursTech Lockup ──
   if (o3 > 0.001) {
     const oc = document.getElementById('oconic');
     const os = document.getElementById('oshell');
@@ -594,13 +683,13 @@ STEP_JS = r"""(tMs) => {
     const p3 = easeOutExpo((s - 6.20) / 0.75);
     oc.style.transform = `rotate(${((s - 6.15) * 95).toFixed(2)}deg)`;
     os.style.transform = `scale(${(0.76 + p3 * 0.24).toFixed(4)})`;
-    oh.style.transform = `scale(${(0.90 + Math.sin((s - 6.15) * 2.4) * 0.08).toFixed(4)})`;
+    oh.style.transform = `scale(${(0.92 + Math.sin((s - 6.15) * 2.4) * 0.08).toFixed(4)})`;
     const bp3 = easeOutExpo((s - 6.75) / 0.55);
     bw.style.opacity = bp3;
     bw.style.transform = `translateY(${(1 - bp3) * 22}px)`;
   }
 
-  // ── SCENE 4: Horizontal Glowing Cyan Light Beam (8.75s, 9.65s, 10.55s) ──
+  // ── SCENE 4: Volumetric Brand Light Beam (8.75s, 9.65s, 10.55s) ──
   if (o4 > 0.001) {
     const seg = Math.min(2, Math.floor((s - 8.75) / 0.90));
     const localP = clamp(((s - 8.75) - seg * 0.90) / 0.90);
@@ -666,17 +755,19 @@ STEP_JS = r"""(tMs) => {
     brow.style.opacity = (1 - codeP).toFixed(3);
     chzn.style.opacity = codeP.toFixed(3);
     const scrollY = (s - 20.10) * -24;
-    chplane.style.transform = `rotateX(28deg) translateY(${scrollY.toFixed(1)}px)`;
+    chplane.style.transform = `rotateX(26deg) translateY(${scrollY.toFixed(1)}px)`;
   }
 
-  // ── SCENE 8: Quiet Luxury Brand Lock ──
+  // ── SCENE 8: Official PursTech Medallion Brand Lock + Gradient URL Pill ──
   if (o8 > 0.001) {
     const p8 = easeOutExpo((s - 21.45) / 0.70);
     const p8sub = easeOutExpo((s - 21.85) / 0.65);
-    document.getElementById('obrand').style.transform = `scale(${(0.92 + p8 * 0.08).toFixed(4)})`;
+    const p8url = easeOutExpo((s - 22.15) / 0.55);
+    document.getElementById('obrand').style.transform = `scale(${(0.90 + p8 * 0.10).toFixed(4)})`;
     document.getElementById('opos').style.opacity = p8sub;
     document.getElementById('opos').style.transform = `translateY(${((1 - p8sub) * 14).toFixed(1)}px)`;
-    document.getElementById('ourl').style.opacity = p8sub * 0.92;
+    document.getElementById('ourl').style.opacity = p8url;
+    document.getElementById('ourl').style.transform = `translateY(${((1 - p8url) * 14).toFixed(1)}px)`;
   }
 
   void document.body.offsetHeight;
