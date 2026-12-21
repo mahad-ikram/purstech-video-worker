@@ -179,7 +179,8 @@ def generate_gemini_storyboard_cli(slug: str = "") -> CinemaBlueprint:
         f"texture_id (one of {list(VALID_TEXTURES)}), audio_mood (one of {list(VALID_AUDIO_MOODS)}), "
         f"orb_style (one of {list(VALID_ORB_STYLES)})."
     )
-    endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key={urllib.parse.quote(api_key)}"
+    model = os.environ.get("GEMINI_TEXT_MODEL", "gemini-2.5-flash").strip()
+    endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     body = {
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {"responseMimeType": "application/json", "temperature": 0.7},
@@ -188,7 +189,7 @@ def generate_gemini_storyboard_cli(slug: str = "") -> CinemaBlueprint:
         req = urllib.request.Request(
             endpoint,
             data=json.dumps(body).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
+            headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
             method="POST",
         )
         with urllib.request.urlopen(req, timeout=30) as resp:
@@ -198,5 +199,5 @@ def generate_gemini_storyboard_cli(slug: str = "") -> CinemaBlueprint:
         parsed["slug"] = target
         return from_storyboard_dict(parsed, fallback_slug=target)
     except Exception as e:
-        print(f"[WARN] Gemini CLI director fallback to local preset: {e}", flush=True)
+        print(f"[WARN] Gemini CLI director fallback to local preset: {type(e).__name__}", flush=True)
         return get_blueprint(target)

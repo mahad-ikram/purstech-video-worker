@@ -503,14 +503,15 @@ def generate_agency_script(slug: str, seo_keywords: list[str] | None = None, alg
                     raw_data = {**fallback, **json.loads(r.json()["choices"][0]["message"]["content"])}
                     break
             elif prov == "gemini" and GEMINI_API_KEY:
-                for gmodel in ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-2.5-flash"):
+                for gmodel in ("gemini-2.5-flash", "gemini-2.5-flash-lite"):
                     r = requests.post(
-                        f"https://generativelanguage.googleapis.com/v1beta/models/{gmodel}:generateContent?key={GEMINI_API_KEY}",
+                        f"https://generativelanguage.googleapis.com/v1beta/models/{gmodel}:generateContent",
+                        headers={"x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json"},
                         json={"contents": [{"parts": [{"text": prompt}]}]},
                         timeout=25,
                     )
                     if r.ok:
-                        log_quota("gemini", "gemini-3.8-flash", 1)
+                        log_quota("gemini", gmodel, 1)
                         txt = r.json()["candidates"][0]["content"]["parts"][0]["text"]
                         m = re.search(r"\{[\s\S]*\}", txt)
                         if m:
