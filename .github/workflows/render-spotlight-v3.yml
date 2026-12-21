@@ -1,0 +1,125 @@
+name: Render Spotlight v3 (Short + Long-Form)
+
+on:
+  workflow_dispatch:
+    inputs:
+      slug:
+        description: "Tool slug on purstech.com (e.g. background-remover)"
+        required: true
+        type: string
+      name:
+        description: "Tool display name (e.g. Background Remover)"
+        required: true
+        type: string
+      category:
+        description: "Category (image, pdf, qr, photo, print, dev, finance, seo)"
+        required: false
+        default: "utility"
+        type: string
+      video_format:
+        description: "short (9x16+1x1+16x9) or long (16x9 chaptered 2.5-4.5 min)"
+        required: true
+        type: choice
+        options:
+          - short
+          - long
+        default: short
+      style:
+        description: "Optional style override (blank = auto-rotate)"
+        required: false
+        default: ""
+        type: string
+      voice:
+        description: "Gemini TTS voice (Puck, Aoede, Fenrir, Leda, Zephyr, Kore)"
+        required: false
+        default: "Puck"
+        type: choice
+        options:
+          - Puck
+          - Aoede
+          - Fenrir
+          - Leda
+          - Zephyr
+          - Kore
+      upload_yt:
+        description: "Upload long-form 16x9 video directly to YouTube"
+        required: false
+        type: boolean
+        default: false
+      dry_run:
+        description: "Dry run (render artifacts only, skip Drive/YT/Supabase)"
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spotlight-v3-${{ inputs.video_format }}
+  cancel-in-progress: false
+
+jobs:
+  render-spotlight-v3:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install system deps (ffmpeg + fonts)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core fonts-liberation
+
+      - name: Install Python deps
+        run: |
+          pip install --no-cache-dir pillow numpy requests edge-tts
+
+      - name: Run Spotlight v3 Engine
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_MEDIA_REFRESH_TOKEN: ${{ secrets.GOOGLE_MEDIA_REFRESH_TOKEN }}
+          GDRIVE_OUTPUT_FOLDER_ID: ${{ secrets.GDRIVE_OUTPUT_FOLDER_ID }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          # Safe env-bound inputs (prevents GitHub Actions shell injection CWE-78)
+          INPUT_SLUG: ${{ inputs.slug }}
+          INPUT_NAME: ${{ inputs.name }}
+          INPUT_CATEGORY: ${{ inputs.category }}
+          INPUT_FORMAT: ${{ inputs.video_format }}
+          INPUT_STYLE: ${{ inputs.style }}
+          INPUT_VOICE: ${{ inputs.voice }}
+          INPUT_UPLOAD_YT: ${{ inputs.upload_yt }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          ARGS=(
+            --slug "$INPUT_SLUG"
+            --name "$INPUT_NAME"
+            --category "$INPUT_CATEGORY"
+            --format "$INPUT_FORMAT"
+            --voice "$INPUT_VOICE"
+          )
+          if [ -n "$INPUT_STYLE" ]; then
+            ARGS+=(--style "$INPUT_STYLE")
+          fi
+          if [ "$INPUT_UPLOAD_YT" = "true" ]; then
+            ARGS+=(--upload-yt)
+          fi
+          if [ "$INPUT_DRY_RUN" = "true" ]; then
+            ARGS+=(--dry-run)
+          fi
+          python3 -m spotlight_v3.cli "${ARGS[@]}"
+
+      - name: Upload rendered artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: spotlight-v3-${{ github.run_number }}
+          path: out_spotlight_v3/
+          retention-days: 14

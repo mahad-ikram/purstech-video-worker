@@ -20,6 +20,9 @@ concurrency:
   group: purstech-launch-film
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   render-launch-film:
     runs-on: ubuntu-24.04
@@ -56,8 +59,9 @@ jobs:
         env:
           LAUNCH_HOOK: ${{ github.event.inputs.headline_hook || 'Too many logins. Too many paywalls.' }}
           LAUNCH_TAGLINE: ${{ github.event.inputs.tagline || '74+ Free Browser Tools · Zero Uploads' }}
+          LAUNCH_RATIOS: ${{ github.event.inputs.ratios || '1x1,9x16' }}
         run: |
-          python render.py --slug purstech-launch --only "${{ github.event.inputs.ratios || '1x1,9x16' }}" --skip-upload
+          python render.py --slug purstech-launch --only "$LAUNCH_RATIOS" --skip-upload
 
       - name: Archive MP4s to 5 TB Google Drive & Log to /admin/creative
         env:
