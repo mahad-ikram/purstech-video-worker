@@ -61,7 +61,7 @@ concurrency:
 
 jobs:
   render-spotlight-v3:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -77,7 +77,7 @@ jobs:
 
       - name: Install Python & Playwright Chromium deps
         run: |
-          pip install --no-cache-dir playwright==1.56.0 pillow numpy requests edge-tts
+          pip install --no-cache-dir playwright pillow numpy requests edge-tts
           python3 -m playwright install chromium --with-deps
 
       - name: Run Spotlight v3 Engine
