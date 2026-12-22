@@ -70,14 +70,15 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install system deps (ffmpeg + fonts)
+      - name: Install system deps (ffmpeg + Inter/DejaVu fonts)
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core fonts-liberation
+          sudo apt-get install -y -qq ffmpeg fonts-inter fonts-dejavu-core fonts-liberation
 
-      - name: Install Python deps
+      - name: Install Python & Playwright Chromium deps
         run: |
-          pip install --no-cache-dir pillow numpy requests edge-tts
+          pip install --no-cache-dir playwright==1.56.0 pillow numpy requests edge-tts
+          python3 -m playwright install chromium --with-deps
 
       - name: Run Spotlight v3 Engine
         env:
