@@ -110,9 +110,12 @@ def _infer_demo_type(tool_slug: str, tool_name: str, category: str) -> str:
 
 
 def _human_title(tool_slug: str, tool_name: str) -> str:
-    if tool_name and tool_name.strip() and tool_name.strip().lower() != tool_slug.strip().lower():
-        return tool_name.strip()
-    return " ".join(w.upper() if w in ("pdf", "qr", "svg", "png", "jpg", "webp", "json", "csv", "html", "css", "cad", "3d", "seo", "ai", "bmi", "url", "xml") else w.capitalize() for w in tool_slug.replace("_", "-").split("-") if w)
+    acronyms = {"pdf", "qr", "svg", "png", "jpg", "webp", "json", "csv", "html", "css", "cad", "3d", "seo", "ai", "bmi", "url", "xml", "fda", "emi", "rgb", "hex", "hsl"}
+    raw = (tool_name or "").strip()
+    if raw and raw.lower() != tool_slug.strip().lower() and any(c.isupper() for c in raw):
+        return raw
+    src = raw if raw else tool_slug.replace("_", " ").replace("-", " ")
+    return " ".join(w.upper() if w.lower() in acronyms else w.capitalize() for w in src.replace("_", " ").replace("-", " ").split() if w)
 
 
 def _rich_fallback_storyboard(

@@ -1100,7 +1100,17 @@ window.setTime = function(t) {{
     // Per-beat rapid kinetic animations (zero frozen frames!)
     if (bt === 'stat_hook') {{
       const el = document.getElementById('lfBigStat');
-      if (el) el.textContent = '$' + Math.round(144 * easeOutCubic(clamp(localP / 0.55, 0, 1))) + '/YR';
+      if (el) {{
+        const rawStat = String(ch.stat_num || '$144/YR');
+        const m = rawStat.match(/^([^0-9]*)([0-9]+(?:\.[0-9]+)?)(.*)$/);
+        if (m) {{
+          const target = parseFloat(m[2]);
+          const val = Math.round(target * easeOutCubic(clamp(localP / 0.55, 0, 1)));
+          el.textContent = m[1] + val + m[3];
+        }} else {{
+          el.textContent = rawStat;
+        }}
+      }}
     }} else if (bt === 'pain_receipt') {{
       (ch.rows || []).forEach((_, i) => {{
         const el = document.getElementById('lfRow-' + i);

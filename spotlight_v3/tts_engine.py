@@ -97,12 +97,14 @@ def _synthesize_gemini_clip(text: str, voice_name: str, emotion: str, out_wav: s
     }
 
     last_err: Exception | None = None
-    for attempt in range(3):
+    backoffs = [8.0, 18.0, 35.0, 45.0]
+    for attempt in range(4):
         try:
             resp = requests.post(url, headers=headers, json=payload, timeout=90)
             if resp.status_code in (429, 500, 502, 503, 504):
-                wait_s = 2.0 * (2 ** attempt)
-                print(f"[TTS RETRY] Gemini HTTP {resp.status_code}; backing off {wait_s:.1f}s (attempt {attempt + 1}/3)")
+                ra = resp.headers.get("Retry-After")
+                wait_s = float(ra) if (ra and ra.isdigit()) else backoffs[min(attempt, len(backoffs) - 1)]
+                print(f"[TTS RETRY] Gemini HTTP {resp.status_code}; backing off {wait_s:.1f}s (attempt {attempt + 1}/4)")
                 time.sleep(wait_s)
                 last_err = RuntimeError(f"Gemini TTS HTTP {resp.status_code}")
                 continue
@@ -134,9 +136,9 @@ def _synthesize_gemini_clip(text: str, voice_name: str, emotion: str, out_wav: s
             return _write_wav_float(out_wav, samples, TARGET_SR)
         except Exception as exc:
             last_err = exc
-            if attempt < 2:
-                time.sleep(1.5 * (attempt + 1))
-    raise RuntimeError(f"Gemini TTS failed after 3 attempts: {last_err}")
+            if attempt < 3:
+                time.sleep(3.0 * (attempt + 1))
+    raise RuntimeError(f"Gemini TTS failed after 4 attempts: {last_err}")
 
 
 def _synthesize_edge_clip(text: str, voice_name: str, out_wav: str) -> float:
@@ -234,10 +236,16 @@ def synthesize_act_synced_voiceover(
     ]
 
     with tempfile.TemporaryDirectory() as tmpdir:
+        is_ci = os.environ.get("GITHUB_ACTIONS", "").lower() == "true"
         for engine_label, synth_fn in providers:
+            if engine_label == "timed_preview_track" and is_ci:
+                raise RuntimeError("Both Gemini TTS and Edge TTS failed in GitHub Actions; aborting to prevent publishing a mute video.")
             clip_paths: list[str] = []
             try:
                 for idx, act in enumerate(acts):
+                    if idx > 0 and engine_label.startswith("gemini_tts:"):
+                        # Pace multi-beat calls cleanly under Gemini's RPM ceiling (especially 9-beat Long-Form)
+                        time.sleep(4.2 if len(acts) > 5 else 1.2)
                     text = str(act.get("voiceover") or "").strip() or "Try it free at PursTech dot com."
                     emotion = str(act.get("voice_emotion") or "Warm, natural, upbeat human creator").strip()
                     clip_wav = os.path.join(tmpdir, f"{engine_label.replace(':', '_')}_{idx}.wav")
