@@ -1,154 +1,241 @@
 #!/usr/bin/env python3
 """
-PursTech Spotlight v3 — 8 Rotating All-Dark Visual Design Styles
-Every theme stays strictly inside the #0A0A14 / #13131F PursTech dark identity
-with the exact PT (#6C3AFF / #00D4FF) favicon + Purs/Tech wordmark.
+PursTech Spotlight v3 (v4.0 Agency Motion Engine) — Style & Archetype Registry
+8 distinct all-dark PursTech art directions + 6 distinct agency storytelling archetypes.
+All anchored strictly in PursTech's brand palette (#0A0A14 / #13131F / #6C3AFF / #00D4FF / #10B981 / #FF3A6C / #F59E0B).
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import datetime as dt
+import hashlib
+from typing import Any
 
-
-@dataclass(frozen=True)
-class StyleTheme:
-    id: str
-    name: str
-    bg_pattern: str          # dots | cad_grid | radar_rings | thirds_grid | scan_beams | hex_mesh | ledger_lines | editorial_rules
-    primary: tuple[int, int, int]
-    secondary: tuple[int, int, int]
-    accent: tuple[int, int, int]
-    hero_mechanic: str       # laser_wipe | radial_vault | qr_scanner | biometric_frame | fold_3d | terminal_diff | kpi_ramp | score_meter
-    default_voice: str
-    categories: tuple[str, ...]
-    tagline_badge: str
-
-
-STYLES: dict[str, StyleTheme] = {
-    "neon_scanner": StyleTheme(
-        id="neon_scanner",
-        name="Neon Laser Studio",
-        bg_pattern="scan_beams",
-        primary=(108, 58, 255),
-        secondary=(0, 212, 255),
-        accent=(16, 185, 129),
-        hero_mechanic="laser_wipe",
-        default_voice="Puck",
-        categories=("image", "ai"),
-        tagline_badge="LOCAL AI STUDIO",
-    ),
-    "telemetry_vault": StyleTheme(
-        id="telemetry_vault",
-        name="Hydraulic Telemetry Vault",
-        bg_pattern="dots",
-        primary=(16, 185, 129),
-        secondary=(0, 212, 255),
-        accent=(108, 58, 255),
-        hero_mechanic="radial_vault",
-        default_voice="Zephyr",
-        categories=("pdf", "compression"),
-        tagline_badge="FREE BROWSER TOOL",
-    ),
-    "viewfinder_matrix": StyleTheme(
-        id="viewfinder_matrix",
-        name="Camera Viewfinder Matrix",
-        bg_pattern="radar_rings",
-        primary=(0, 212, 255),
-        secondary=(16, 185, 129),
-        accent=(108, 58, 255),
-        hero_mechanic="qr_scanner",
-        default_voice="Aoede",
-        categories=("qr", "utility", "network"),
-        tagline_badge="INSTANT SCAN TOOL",
-    ),
-    "biometric_studio": StyleTheme(
-        id="biometric_studio",
-        name="Biometric Framing Studio",
-        bg_pattern="thirds_grid",
-        primary=(16, 185, 129),
-        secondary=(108, 58, 255),
-        accent=(0, 212, 255),
-        hero_mechanic="biometric_frame",
-        default_voice="Fenrir",
-        categories=("photo", "id", "passport"),
-        tagline_badge="STUDIO FROM HOME",
-    ),
-    "cad_blueprint_3d": StyleTheme(
-        id="cad_blueprint_3d",
-        name="3D CAD Blueprint",
-        bg_pattern="cad_grid",
-        primary=(0, 212, 255),
-        secondary=(245, 158, 11),
-        accent=(108, 58, 255),
-        hero_mechanic="fold_3d",
-        default_voice="Leda",
-        categories=("print", "packaging", "dieline", "barcode"),
-        tagline_badge="3D CAD DIELINE TOOL",
-    ),
-    "terminal_pulse": StyleTheme(
-        id="terminal_pulse",
-        name="Cyber Terminal Pulse",
-        bg_pattern="hex_mesh",
-        primary=(0, 212, 255),
-        secondary=(108, 58, 255),
-        accent=(16, 185, 129),
-        hero_mechanic="terminal_diff",
-        default_voice="Puck",
-        categories=("dev", "security", "code", "json", "regex"),
-        tagline_badge="DEV & PRIVACY TOOL",
-    ),
-    "glass_dashboard": StyleTheme(
-        id="glass_dashboard",
-        name="Dark Glass Dashboard",
-        bg_pattern="ledger_lines",
-        primary=(16, 185, 129),
-        secondary=(245, 158, 11),
-        accent=(108, 58, 255),
-        hero_mechanic="kpi_ramp",
-        default_voice="Kore",
-        categories=("finance", "calculator", "loan", "invoice"),
-        tagline_badge="SMART CALCULATOR",
-    ),
-    "editorial_spotlight": StyleTheme(
-        id="editorial_spotlight",
-        name="Editorial Score Meter",
-        bg_pattern="editorial_rules",
-        primary=(108, 58, 255),
-        secondary=(0, 212, 255),
-        accent=(245, 158, 11),
-        hero_mechanic="score_meter",
-        default_voice="Aoede",
-        categories=("seo", "text", "writing", "markdown"),
-        tagline_badge="SEO & CONTENT TOOL",
-    ),
+BRAND_COLORS = {
+    "bg_deep": "#0A0A14",
+    "bg_card": "#13131F",
+    "violet": "#6C3AFF",
+    "cyan": "#00D4FF",
+    "emerald": "#10B981",
+    "coral": "#FF3A6C",
+    "amber": "#F59E0B",
+    "text_primary": "#F8FAFC",
+    "text_muted": "#94A3B8",
 }
 
-STYLE_ORDER = list(STYLES.keys())
+ARCHETYPES: list[dict[str, str]] = [
+    {
+        "id": "pain_receipt_demo",
+        "name": "Cost & Time Receipt",
+        "hook_style": "Itemized receipt showing hidden time, fees, and paywalls of the old way before revealing PursTech's free browser fix.",
+        "act1_visual": "receipt_card",
+    },
+    {
+        "id": "split_chaos_calm",
+        "name": "Chaos vs. Calm Split",
+        "hook_style": "Contrasts cluttered tabs, sign-up popups, and watermarks against one clean browser click on PursTech.",
+        "act1_visual": "chaos_cards",
+    },
+    {
+        "id": "live_speedrun",
+        "name": "5-Second Speedrun",
+        "hook_style": "Opens with a ticking deadline scenario ('Client needs this in 2 minutes') and proves how fast PursTech finishes it.",
+        "act1_visual": "speedrun_timer",
+    },
+    {
+        "id": "myth_vs_reality",
+        "name": "Paywall Myth Buster",
+        "hook_style": "Calls out the myth that you need expensive desktop apps or $20/mo subscriptions for a simple everyday task.",
+        "act1_visual": "myth_bust",
+    },
+    {
+        "id": "before_after_transform",
+        "name": "Instant Transformation",
+        "hook_style": "Leads immediately with the dramatic before-and-after frustration, then zooms straight into the live browser transformation.",
+        "act1_visual": "pain_stack",
+    },
+    {
+        "id": "mini_story_vignette",
+        "name": "Everyday Relatable Story",
+        "hook_style": "Casual real-life moment ('Friday 4:55 PM, 20 files to fix...') that resolves effortlessly with zero installs and zero cost.",
+        "act1_visual": "story_chat",
+    },
+]
+
+STYLES: list[dict[str, Any]] = [
+    {
+        "id": "neon_studio",
+        "name": "Neon Studio Glow",
+        "bg": "#0A0A14",
+        "card": "rgba(19, 19, 31, 0.88)",
+        "accent": "#6C3AFF",
+        "accent2": "#00D4FF",
+        "success": "#10B981",
+        "danger": "#FF3A6C",
+        "glow_a": "rgba(108, 58, 255, 0.28)",
+        "glow_b": "rgba(0, 212, 255, 0.18)",
+        "backdrop": "grid",
+        "font_display": "'Inter Display', 'Inter', 'Plus Jakarta Sans', 'DejaVu Sans', sans-serif",
+        "font_body": "'Inter', 'DM Sans', 'DejaVu Sans', sans-serif",
+        "music_key": "fmaj7_upbeat",
+    },
+    {
+        "id": "obsidian_telemetry",
+        "name": "Obsidian Telemetry",
+        "bg": "#080912",
+        "card": "rgba(16, 18, 32, 0.90)",
+        "accent": "#00D4FF",
+        "accent2": "#10B981",
+        "success": "#10B981",
+        "danger": "#FF3A6C",
+        "glow_a": "rgba(0, 212, 255, 0.24)",
+        "glow_b": "rgba(16, 185, 129, 0.16)",
+        "backdrop": "dots",
+        "font_display": "'Space Grotesk', 'Inter', 'DejaVu Sans', sans-serif",
+        "font_body": "'DM Sans', 'Inter', 'DejaVu Sans', sans-serif",
+        "music_key": "dmaj7_crisp",
+    },
+    {
+        "id": "cyber_prism",
+        "name": "Cyber Prism Glass",
+        "bg": "#0B0A16",
+        "card": "rgba(22, 19, 38, 0.86)",
+        "accent": "#8B5CF6",
+        "accent2": "#00D4FF",
+        "success": "#10B981",
+        "danger": "#FF3A6C",
+        "glow_a": "rgba(139, 92, 246, 0.28)",
+        "glow_b": "rgba(255, 58, 108, 0.14)",
+        "backdrop": "radial_rings",
+        "font_display": "'Plus Jakarta Sans', 'Inter', 'DejaVu Sans', sans-serif",
+        "font_body": "'Inter', 'DejaVu Sans', sans-serif",
+        "music_key": "am7_groove",
+    },
+    {
+        "id": "emerald_lab",
+        "name": "Emerald Clean Lab",
+        "bg": "#070D14",
+        "card": "rgba(14, 24, 34, 0.88)",
+        "accent": "#10B981",
+        "accent2": "#00D4FF",
+        "success": "#10B981",
+        "danger": "#FF3A6C",
+        "glow_a": "rgba(16, 185, 129, 0.24)",
+        "glow_b": "rgba(108, 58, 255, 0.18)",
+        "backdrop": "grid",
+        "font_display": "'DM Sans', 'Inter', 'DejaVu Sans', sans-serif",
+        "font_body": "'Inter', 'DejaVu Sans', sans-serif",
+        "music_key": "fmaj7_upbeat",
+    },
+    {
+        "id": "amber_blueprint",
+        "name": "Precision Blueprint",
+        "bg": "#0A0C16",
+        "card": "rgba(18, 21, 34, 0.90)",
+        "accent": "#F59E0B",
+        "accent2": "#00D4FF",
+        "success": "#10B981",
+        "danger": "#FF3A6C",
+        "glow_a": "rgba(245, 158, 11, 0.20)",
+        "glow_b": "rgba(0, 212, 255, 0.20)",
+        "backdrop": "blueprint",
+        "font_display": "'Space Grotesk', 'Inter', 'DejaVu Sans', sans-serif",
+        "font_body": "'Inter', 'DejaVu Sans', sans-serif",
+        "music_key": "dmaj7_crisp",
+    },
+    {
+        "id": "crimson_focus",
+        "name": "High-Contrast Editorial",
+        "bg": "#0B0913",
+        "card": "rgba(20, 17, 30, 0.90)",
+        "accent": "#FF3A6C",
+        "accent2": "#6C3AFF",
+        "success": "#10B981",
+        "danger": "#FF3A6C",
+        "glow_a": "rgba(255, 58, 108, 0.22)",
+        "glow_b": "rgba(108, 58, 255, 0.22)",
+        "backdrop": "dots",
+        "font_display": "'Plus Jakarta Sans', 'Inter', 'DejaVu Sans', sans-serif",
+        "font_body": "'DM Sans', 'Inter', 'DejaVu Sans', sans-serif",
+        "music_key": "am7_groove",
+    },
+    {
+        "id": "midnight_aurora",
+        "name": "Midnight Aurora",
+        "bg": "#080B16",
+        "card": "rgba(17, 20, 36, 0.86)",
+        "accent": "#00D4FF",
+        "accent2": "#6C3AFF",
+        "success": "#10B981",
+        "danger": "#FF3A6C",
+        "glow_a": "rgba(0, 212, 255, 0.24)",
+        "glow_b": "rgba(108, 58, 255, 0.24)",
+        "backdrop": "radial_rings",
+        "font_display": "'Inter Display', 'Inter', 'DejaVu Sans', sans-serif",
+        "font_body": "'Inter', 'DejaVu Sans', sans-serif",
+        "music_key": "fmaj7_upbeat",
+    },
+    {
+        "id": "violet_pulse",
+        "name": "Violet Pulse Studio",
+        "bg": "#090814",
+        "card": "rgba(19, 17, 34, 0.88)",
+        "accent": "#6C3AFF",
+        "accent2": "#10B981",
+        "success": "#10B981",
+        "danger": "#FF3A6C",
+        "glow_a": "rgba(108, 58, 255, 0.28)",
+        "glow_b": "rgba(16, 185, 129, 0.18)",
+        "backdrop": "grid",
+        "font_display": "'Space Grotesk', 'Plus Jakarta Sans', 'DejaVu Sans', sans-serif",
+        "font_body": "'Inter', 'DejaVu Sans', sans-serif",
+        "music_key": "dmaj7_crisp",
+    },
+]
+
+# Map legacy style IDs from admin UI to new v4.0 styles seamlessly
+_LEGACY_STYLE_MAP = {
+    "neon_laser": "neon_studio",
+    "telemetry_vault": "obsidian_telemetry",
+    "qr_viewfinder": "emerald_lab",
+    "biometric_studio": "cyber_prism",
+    "cad_blueprint": "amber_blueprint",
+    "terminal_pulse": "violet_pulse",
+    "glass_dashboard": "midnight_aurora",
+    "editorial_meter": "crimson_focus",
+}
 
 
-def pick_style_for_tool(
-    slug: str,
-    category: str = "",
+def pick_style(
+    tool_slug: str = "",
+    style_override: str = "",
     recent_styles: list[str] | None = None,
-    override: str = "",
-) -> StyleTheme:
-    """Chooses the best matching visual style while never repeating the previous day's style."""
-    if override and override in STYLES:
-        return STYLES[override]
+) -> dict[str, Any]:
+    """Selects a dark PursTech art direction, rotating daily and avoiding recent repeats."""
+    if style_override and style_override not in ("auto", ""):
+        mapped = _LEGACY_STYLE_MAP.get(style_override, style_override)
+        for st in STYLES:
+            if st["id"] == mapped:
+                return st
+    recent = set(recent_styles or [])
+    day_seed = int(dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d"))
+    slug_hash = int(hashlib.md5((tool_slug or "purstech").encode()).hexdigest()[:6], 16)
+    candidates = [s for s in STYLES if s["id"] not in recent] or STYLES
+    return candidates[(day_seed + slug_hash) % len(candidates)]
 
-    hay = f"{slug} {category}".lower()
-    last_style = (recent_styles or [None])[0]
 
-    # Direct keyword/category match first
-    for st in STYLES.values():
-        if st.id == last_style:
-            continue
-        if any(k in hay for k in st.categories):
-            return st
-
-    # Rotate sequentially away from recent styles
-    recent_set = set((recent_styles or [])[:3])
-    for sid in STYLE_ORDER:
-        if sid not in recent_set and sid != last_style:
-            return STYLES[sid]
-    return STYLES[STYLE_ORDER[0]]
+def pick_archetype(
+    tool_slug: str = "",
+    archetype_override: str = "",
+    recent_archetypes: list[str] | None = None,
+) -> dict[str, str]:
+    """Selects a fresh storytelling archetype so consecutive videos never repeat the same format."""
+    if archetype_override and archetype_override not in ("auto", ""):
+        for a in ARCHETYPES:
+            if a["id"] == archetype_override:
+                return a
+    recent = set(recent_archetypes or [])
+    day_seed = int(dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d"))
+    slug_hash = int(hashlib.md5((tool_slug + "_arc").encode()).hexdigest()[:6], 16)
+    candidates = [a for a in ARCHETYPES if a["id"] not in recent] or ARCHETYPES
+    return candidates[(day_seed + slug_hash) % len(candidates)]

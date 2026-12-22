@@ -26,11 +26,16 @@ SUPABASE_SERVICE_ROLE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").stri
 
 
 def _sb_headers() -> dict[str, str]:
-    return {
+    headers = {
         "apikey": SUPABASE_SERVICE_ROLE_KEY,
-        "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
         "Content-Type": "application/json",
     }
+    if SUPABASE_SERVICE_ROLE_KEY and not (
+        SUPABASE_SERVICE_ROLE_KEY.startswith("sb_secret_")
+        or SUPABASE_SERVICE_ROLE_KEY.startswith("sb_publishable_")
+    ):
+        headers["Authorization"] = f"Bearer {SUPABASE_SERVICE_ROLE_KEY}"
+    return headers
 
 
 def fetch_recent_spotlight_history(limit: int = 5) -> tuple[list[str], list[str]]:
@@ -72,17 +77,36 @@ def _refresh_google_token() -> str | None:
     return resp.json().get("access_token")
 
 
-def _format_chapters(chapters: list[dict[str, Any]], total_duration: float) -> str:
+def _format_chapters(
+    chapters: list[dict[str, Any]],
+    total_duration: float,
+    act_timings: list[dict[str, Any]] | None = None,
+) -> str:
     if not chapters:
         return ""
     n = len(chapters)
-    step = total_duration / n
-    lines = []
+    step = total_duration / max(1, n)
+    seen_ch: set[int] = set()
+    lines: list[str] = []
     for i, ch in enumerate(chapters):
-        sec = 0 if i == 0 else int(round(i * step))
-        mm, ss = divmod(sec, 60)
-        title = str(ch.get("title", f"Chapter {i+1}")).replace("00:00 ", "").strip()
-        lines.append(f"{mm:02d}:{ss:02d} {title}")
+        ch_num = ch.get("chapter_num")
+        if ch_num is not None:
+            if ch_num in seen_ch:
+                continue
+            seen_ch.add(ch_num)
+        if act_timings and i < len(act_timings):
+            sec = 0 if not lines else int(round(float(act_timings[i].get("start", i * step))))
+        else:
+            sec = 0 if not lines else int(round(i * step))
+        mm, ss = divmod(max(0, sec), 60)
+        raw_title = (
+            ch.get("title")
+            or ch.get("headline")
+            or ch.get("badge")
+            or f"Chapter {len(lines) + 1}"
+        )
+        clean_title = str(raw_title).replace("00:00 ", "").strip()[:75]
+        lines.append(f"{mm:02d}:{ss:02d} {clean_title}")
     return "\n".join(lines)
 
 
@@ -92,6 +116,7 @@ def upload_youtube_longform(
     script_pkg: dict[str, Any],
     total_duration: float,
     privacy_status: str = "public",
+    act_timings: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Uploads a standard 16:9 YouTube video (NO #Shorts) with chapters and custom thumbnail."""
     token = _refresh_google_token()
@@ -99,16 +124,26 @@ def upload_youtube_longform(
         return {"ok": False, "error": "Missing Google OAuth credentials"}
 
     yt_copy = (script_pkg.get("copy_kit") or {}).get("youtube") or {}
-    title = str(yt_copy.get("title") or script_pkg.get("hook_headline") or "PursTech Tool Guide").replace("#Shorts", "").strip()[:95]
-    chapter_block = _format_chapters(script_pkg.get("chapters") or [], total_duration)
-    base_desc = str(yt_copy.get("description") or "").replace("#Shorts", "").strip()
-    description = f"{base_desc}\n\nChapters:\n{chapter_block}".strip() if chapter_block else base_desc
+    is_short = str(script_pkg.get("video_format") or "long").lower() == "short"
+    raw_title = str(yt_copy.get("title") or script_pkg.get("tool_name") or "PursTech Tool Guide").strip()
+    base_desc = str(yt_copy.get("description") or "").strip()
+    raw_tags = list(yt_copy.get("tags") or ["purstech", "free tools"])
+    if is_short:
+        title = (raw_title if "#shorts" in raw_title.lower() else f"{raw_title[:86]} #Shorts").strip()[:95]
+        description = base_desc
+        tags = raw_tags[:15]
+    else:
+        title = raw_title.replace("#Shorts", "").replace("#shorts", "").strip()[:95]
+        chapter_block = _format_chapters(script_pkg.get("chapters") or [], total_duration, act_timings=act_timings)
+        clean_desc = base_desc.replace("#Shorts", "").replace("#shorts", "").strip()
+        description = f"{clean_desc}\n\nChapters:\n{chapter_block}".strip() if chapter_block else clean_desc
+        tags = [t for t in raw_tags if str(t).lower() != "shorts"][:15]
 
     meta = {
         "snippet": {
             "title": title,
             "description": description[:4900],
-            "tags": [t for t in (yt_copy.get("tags") or ["purstech", "free tools"]) if t.lower() != "shorts"][:15],
+            "tags": tags,
             "categoryId": "28",
         },
         "status": {
@@ -146,7 +181,7 @@ def upload_youtube_longform(
     if vid_id and thumbnail_path and thumbnail_path.exists():
         t_resp = requests.post(
             f"https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId={vid_id}&uploadType=media",
-            headers={"Authorization": f"Bearer {token}", "Content-Type": "image/jpeg"},
+            headers={"Authorization": f"Bearer {token}", "Content-Type": "image/png" if thumbnail_path.suffix.lower() == ".png" else "image/jpeg"},
             data=thumbnail_path.read_bytes(),
             timeout=60,
         )
@@ -204,7 +239,13 @@ def archive_bundle_to_drive(folder_name: str, files: list[Path]) -> dict[str, An
     for p in files:
         if not p.exists():
             continue
-        mime = "video/mp4" if p.suffix.lower() == ".mp4" else ("image/jpeg" if p.suffix.lower() in (".jpg", ".jpeg") else "application/json")
+        ext = p.suffix.lower()
+        mime = (
+            "video/mp4" if ext == ".mp4"
+            else "image/png" if ext == ".png"
+            else "image/jpeg" if ext in (".jpg", ".jpeg")
+            else "application/json"
+        )
         uploaded[p.name] = _drive_upload_file(token, p, folder_id, mime)
     folder_url = f"https://drive.google.com/drive/folders/{folder_id}"
     print(f"[DRIVE OK] Archived {len(uploaded)} files -> {folder_url}")
